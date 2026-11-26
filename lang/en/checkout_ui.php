@@ -201,6 +201,8 @@ return [
     'cf_date' => 'Tour date',
     'cf_pick_slot' => 'Choose your start time',
     'cf_slot_note' => 'The start time is not necessarily the pickup time at your hotel.',
+    'cf_slot_morning' => 'Morning departure',
+    'cf_slot_afternoon' => 'Afternoon departure',
     'cf_travelers' => 'Travelers',
     'cf_minus' => 'Remove traveler',
     'cf_plus' => 'Add traveler',

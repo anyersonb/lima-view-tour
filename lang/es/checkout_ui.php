@@ -208,6 +208,8 @@ return [
     'cf_date' => 'Fecha del tour',
     'cf_pick_slot' => 'Elige tu horario de inicio',
     'cf_slot_note' => 'La hora de inicio no es necesariamente la hora de recojo en tu hotel.',
+    'cf_slot_morning' => 'Salida de la mañana',
+    'cf_slot_afternoon' => 'Salida de la tarde',
     'cf_travelers' => 'Viajeros',
     'cf_minus' => 'Quitar pasajero',
     'cf_plus' => 'Agregar pasajero',

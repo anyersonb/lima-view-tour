@@ -201,6 +201,8 @@ return [
     'cf_date' => 'Data do passeio',
     'cf_pick_slot' => 'Escolha seu horário de início',
     'cf_slot_note' => 'O horário de início não é necessariamente o horário de embarque no seu hotel.',
+    'cf_slot_morning' => 'Saída da manhã',
+    'cf_slot_afternoon' => 'Saída da tarde',
     'cf_travelers' => 'Viajantes',
     'cf_minus' => 'Remover viajante',
     'cf_plus' => 'Adicionar viajante',

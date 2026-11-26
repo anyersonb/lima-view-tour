@@ -88,7 +88,7 @@
 @section('body_class', 'lvt-page-checkout lvt-page-checkout-final')
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261125a">
+<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261125b">
 @endpush
 
 @section('content')
@@ -348,7 +348,7 @@
             <a href="{{ $legal['complaints'] }}" target="_blank" rel="noopener">{{ __('checkout_ui.conditions_links_complaints') }}</a>
         </div>
     </div>
-    <button type="button" class="cf-solid-btn" style="width:100%" data-cf-close>{{ __('checkout_ui.cf_cond_back') }}</button>
+    <button type="button" class="cf-solid-btn" data-cf-close>{{ __('checkout_ui.cf_cond_back') }}</button>
 </template>
 
 <div class="cf-overlay" id="cf-overlay" role="presentation"><div class="cf-sheet" id="cf-sheet" role="dialog" aria-modal="true" aria-label="{{ __('checkout_ui.cf_sheet_details') }}"><div id="cf-sheet-body"></div></div></div>
@@ -423,6 +423,8 @@
             'date' => __('checkout_ui.cf_date'),
             'pickSlot' => __('checkout_ui.cf_pick_slot'),
             'slotNote' => __('checkout_ui.cf_slot_note'),
+            'slotMorning' => __('checkout_ui.cf_slot_morning'),
+            'slotAfternoon' => __('checkout_ui.cf_slot_afternoon'),
             'travelers' => __('checkout_ui.cf_travelers'),
             'minus' => __('checkout_ui.cf_minus'),
             'plus' => __('checkout_ui.cf_plus'),
@@ -453,5 +455,5 @@
 <script src="https://www.paypal.com/sdk/js?client-id={{ $paypalClientId }}&currency=USD&intent=capture&locale={{ $paypalLocale }}&components=buttons&disable-funding=card,credit,paylater" data-namespace="paypal_sdk" defer></script>
 @endif
 <script>window.LVT_CF = {!! json_encode($cfConfig, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!};</script>
-<script src="{{ asset('js/checkout-final.js') }}?v=20261125a" defer></script>
+<script src="{{ asset('js/checkout-final.js') }}?v=20261125b" defer></script>
 @endpush

@@ -159,7 +159,7 @@
         if (multi) {
             slotMarkup = '<label id="cf-slot-label">' + esc(T.pickSlot) + '</label><div class="cf-slot-selector" role="group" aria-labelledby="cf-slot-label">' +
                 cfg.slots.map(function (s) {
-                    return '<button type="button" class="cf-slot-option" data-cf-slot="' + esc(s.value) + '" aria-pressed="' + (s.value === slot) + '">' + esc(s.label) + '</button>';
+                    return '<button type="button" class="cf-slot-option" data-cf-slot="' + esc(s.value) + '" aria-pressed="' + (s.value === slot) + '">' + esc(s.label) + '<small>' + esc(parseInt(s.value, 10) < 12 ? T.slotMorning : T.slotAfternoon) + '</small></button>';
                 }).join('') + '</div><p class="cf-slot-note">' + esc(T.slotNote) + '</p>';
         }
 
