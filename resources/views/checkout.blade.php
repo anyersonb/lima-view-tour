@@ -1,574 +1,457 @@
 @extends('layouts.app')
 
 {{--
-    CHECKOUT NUEVO (21-nov-2026) — pantalla única con scroll, tal cual el diseño
-    aprobado LIMA_VIEW_TOURS_CHECKOUT_MOBILE_INTERACTIVO. Estilos: public/css/checkout.css.
-    Lógica: public/js/checkout.js. El back (CheckoutPayment/PaymentPlan/CheckoutController)
-    calcula todos los montos: aquí solo se pintan y se envía el MODO (full|deposit|later).
+    CARRITO / CHECKOUT FINAL (25-nov-2026) — tal cual la maqueta Final_final_carrito aprobada por el cliente.
+    Estilos: public/css/checkout-final.css (prefijo .cf-). Lógica: public/js/checkout-final.js.
+    Header/footer del sitio normales (layouts.app). Decisión del cliente: SOLO pago del 100 % con tarjeta
+    (Culqi); PayPal solo si el admin lo tiene encendido (Ajustes → Pagos). Cupón y modos 50 % / "pagar
+    después" ya no se ofrecen en la web (el backend de saldos y links de pago sigue intacto).
+    Los montos salen SIEMPRE del servidor (CheckoutPayment / CartService); el JS solo pinta y envía el modo.
 --}}
 
 @php
     // El layout imprime UN solo <meta robots> noindex (ver layouts/app.blade.php).
     $forceNoindex = true;
-    // Barra mínima propia: sin header/footer ni WhatsApp flotante (decisión del cliente).
-    $minimalChrome = true;
     $locale = app()->getLocale();
 
     $usd = fn ($n) => 'US$' . number_format((float) $n, 2, '.', ',');
-    $usdShort = fn ($n) => 'US$' . (floor((float) $n) == (float) $n ? number_format((float) $n, 0, '.', ',') : number_format((float) $n, 2, '.', ','));
+    $dmy = function (?string $iso): string {
+        if (! $iso || ! preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $iso, $m)) {
+            return '—';
+        }
+
+        return $m[3] . '/' . $m[2] . '/' . $m[1];
+    };
 
     $methods = $checkout['methods'];
     $hasGateway = (bool) ($methods['culqi'] || $methods['paypal']);
-    $fullOnly = (bool) ($checkout['full_only'] ?? false);
-    $defaultMode = $hasGateway ? $checkout['default_mode'] : ($fullOnly ? \App\Support\PaymentPlan::FULL : \App\Support\PaymentPlan::LATER);
     $defaultMethod = $methods['culqi'] ? 'culqi' : ($methods['paypal'] ? 'paypal' : null);
-    $modes = $checkout['modes'];
-
-    // Hora de salida REAL (CheckoutInfo::departureTimes): sin hora cargada no se inventa chip.
-    $timeLabel = function (?string $hhmm) use ($locale): ?string {
-        if (! $hhmm || ! preg_match('/^(\d{1,2}):(\d{2})$/', $hhmm, $m)) {
-            return null;
-        }
-        $h = (int) $m[1];
-        $min = $m[2];
-        if ($locale === 'pt') {
-            return sprintf('%02d:%s', $h, $min);
-        }
-        $h12 = $h % 12 === 0 ? 12 : $h % 12;
-        $am = $h < 12;
-        if ($locale === 'en') {
-            return $h12 . ':' . $min . ' ' . ($am ? 'AM' : 'PM');
-        }
-
-        return $h12 . ':' . $min . ($am ? ' a. m.' : ' p. m.');
-    };
-
-    // Idioma(s) de guía: "Español / Inglés" (texto libre del tour) -> "ES / EN".
-    $guideLabel = function (?string $raw): ?string {
-        $raw = trim((string) $raw);
-        if ($raw === '') {
-            return null;
-        }
-        $parts = preg_split('/\s*(?:\/|,|;|\+|&|\by\b|\band\b|\be\b)\s*/iu', $raw) ?: [$raw];
-        $out = [];
-        foreach ($parts as $p) {
-            $p = trim($p);
-            if ($p === '') {
-                continue;
-            }
-            $code = \App\Support\TourLanguage::normalize($p);
-            $out[] = $code ? strtoupper($code) : $p;
-        }
-
-        return $out ? implode(' / ', array_unique($out)) : null;
-    };
-
-    $minDateCart = $formMinDate ?? now()->addDay()->toDateString();
     $waNumber = preg_replace('/\D/', '', (string) (\App\Models\Setting::get('whatsapp') ?: '51925886725'));
 
-    $jsItems = $items->map(function ($it) use ($checkoutInfo, $timeLabel) {
-        $dep = $checkoutInfo['departure_times'][$it['tour_id'] ?? 0] ?? null;
-        if (! empty($it['departure_slot'])) {
-            $dep = ['time' => $it['departure_slot'], 'label' => $it['departure_slot']];
-        }
+    // Idioma del tour preseleccionado: el del sitio si es es/en; si no, español.
+    $defaultLang = $locale === 'en' ? 'en' : 'es';
 
-        return [
-            'row_id' => $it['row_id'],
-            'tour_id' => $it['tour_id'] ?? null,
-            'title' => $it['title_snapshot'] ?? '',
-            'img' => \App\Support\ImagePath::url($it['cover_image'] ?? null) ?: asset('assets/banners/Rectangle 19210.jpg'),
-            'unit_price' => (float) ($it['unit_price'] ?? 0),
-            'adults' => (int) ($it['adults'] ?? 1),
-            'children' => (int) ($it['children'] ?? 0),
-            'travel_date' => $it['travel_date'] ?? null,
-            'min_date' => $it['min_date'] ?? null,
-            'time' => $dep ? $timeLabel($dep['time']) : null,
+    // Tarjetas del carrito con los números ya resueltos (precio antes / ahorro / %).
+    $cards = $items->map(function ($it) {
+        $pax = (int) $it['adults'] + (int) ($it['children'] ?? 0);
+        $current = (float) $it['subtotal'];
+        $before = (float) ($it['price_before'] ?? 0);
+        $unit = (float) $it['unit_price'];
+        $old = ($before > $unit && $unit > 0) ? round($before * $pax, 2) : $current;
+        $save = max(0, round($old - $current, 2));
+        $hasOwnTime = ! empty($it['available_slots']['slots'] ?? []);
+
+        return $it + [
+            'pax' => $pax,
+            'current' => $current,
+            'old' => $old,
+            'save' => $save,
+            'pct' => ($old > 0 && $save > 0) ? (int) round($save / $old * 100) : 0,
+            'time_label' => $hasOwnTime ? ($it['departure_label'] ?? null) : null,
         ];
-    })->values()->all();
+    })->values();
 
-    $pickupSuggestions = [
-        'Miraflores, Lima', 'San Isidro, Lima', 'Barranco, Lima', 'Santiago de Surco, Lima', 'San Borja, Lima',
-        'Magdalena del Mar, Lima', 'Aeropuerto Jorge Chávez (Callao)', 'Centro Histórico de Lima',
-        'JW Marriott Hotel Lima (Miraflores)', 'Belmond Miraflores Park', 'Hilton Lima Miraflores',
-        'Casa Andina Premium Miraflores', 'Country Club Lima Hotel (San Isidro)', 'The Westin Lima (San Isidro)',
-        'Novotel Lima', 'Ibis Larco Miraflores', 'Meliá Lima', 'Hotel B (Barranco)',
-        'Huacachina, Ica', 'Paracas (El Chaco)', 'Hotel Paracas, a Luxury Collection Resort',
-        'Plaza de Armas de Cusco', 'Casa Andina Premium Cusco',
-    ];
+    $totalOld = (float) $cards->sum('old');
+    $totalSave = max(0, round($totalOld - (float) $total, 2));
+    $totalPct = ($totalOld > 0 && $totalSave > 0) ? (int) round($totalSave / $totalOld * 100) : 0;
+    $paxTotal = (int) $cards->sum('pax');
+    $samePax = $cards->count() > 1 && $cards->every(fn ($c) => $c['pax'] === $cards->first()['pax']);
+    $expWord = fn (int $n) => $n === 1 ? __('checkout_ui.cf_exp_one') : __('checkout_ui.cf_exp_many');
+    $travWord = fn (int $n) => $n === 1 ? __('checkout_ui.cf_trav_one') : __('checkout_ui.cf_trav_many');
+    $totalMeta = $samePax
+        ? $cards->count() . ' ' . $expWord($cards->count()) . ' · ' . $cards->first()['pax'] . ' ' . $travWord($cards->first()['pax'])
+        : $cards->count() . ' ' . $expWord($cards->count()) . ' · ' . $paxTotal . ' ' . $travWord($paxTotal) . ' ' . __('checkout_ui.cf_in_total');
+    $fmtShort = fn ($n) => str_replace('.00', '', $usd($n));
+
+    $recommended = $cartPage['recommended'] ?? collect();
+    $details = $cartPage['details'] ?? [];
+    $legalTexts = $cartPage['legal'] ?? [];
 
     $legal = [
         'terms' => \App\Support\LocalizedPages::url('legal.terms', $locale),
         'privacy' => \App\Support\LocalizedPages::url('legal.privacy', $locale),
-        'refund' => \App\Support\LocalizedPages::url('legal.refund', $locale),
+        'refund' => $checkoutInfo['refund_policy_url'] ?? \App\Support\LocalizedPages::url('legal.refund', $locale),
         'complaints' => \App\Support\LocalizedPages::url('complaints', $locale),
     ];
+
+    $factIcon = [
+        'calendar' => '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+        'users' => '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+        'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    ];
+    $svgFact = fn (string $k) => '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $factIcon[$k] . '</svg>';
+    $placeholderImg = asset('assets/banners/Rectangle 19210.jpg');
 @endphp
 
-@section('title', __('ui.cart_title') . ' — ' . __('seo.site_name'))
-@section('description', __('checkout_ui.lede'))
-@section('body_class', 'lvt-page-checkout')
+@section('title', __('checkout_ui.cf_title_seo') . ' — ' . __('seo.site_name'))
+@section('description', __('checkout_ui.cf_lead'))
+@section('body_class', 'lvt-page-checkout lvt-page-checkout-final')
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('css/checkout.css') }}?v=20261124a">
+<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261125a">
 @endpush
 
 @section('content')
-<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false">
-    <symbol id="co-i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
-    <symbol id="co-i-chat" viewBox="0 0 24 24"><path d="M20 11.5a7.8 7.8 0 0 1-8 7.5 8.8 8.8 0 0 1-4-.9l-4 1.4.8-4A7 7 0 0 1 4 11.5a8 8 0 0 1 16 0Z"/><path d="M8 11h8"/></symbol>
-    <symbol id="co-i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
-    <symbol id="co-i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
-    <symbol id="co-i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
-    <symbol id="co-i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 9h18"/></symbol>
-    <symbol id="co-i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
-    <symbol id="co-i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m8 12 3 3 5-6"/></symbol>
-    <symbol id="co-i-card" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></symbol>
-    <symbol id="co-i-minus" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
-    <symbol id="co-i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
-</svg>
+<div class="cf-page" id="cf-page">
+<div class="cf-site">
+<div class="cf-checkout">
+    <h1 class="cf-headline">{{ __('checkout_ui.cf_h1') }}</h1>
+    <p class="cf-lead">{{ __('checkout_ui.cf_lead') }}</p>
 
-<div class="co" id="co">
-
-    {{-- ── Barra superior mínima ── --}}
-    <header class="co-bar">
-        <button type="button" class="co-back" id="co-back" aria-label="{{ __('checkout_ui.back_aria') }}" title="{{ __('checkout_ui.back_aria') }}" data-tours="{{ route('tours.index', ['locale' => $locale]) }}">
-            <svg class="co-svg" aria-hidden="true"><use href="#co-i-back"/></svg>
-        </button>
-        <a class="co-brand" href="{{ route('home', ['locale' => $locale]) }}" aria-label="{{ __('checkout_ui.brand') }}">
-            <span class="co-mark" aria-hidden="true"><img src="{{ asset('assets/logos/logo-mark.png') }}" alt="" width="22" height="22"></span>
-            <span class="co-brandtext">
-                <span class="co-brandname">{{ __('checkout_ui.brand') }}</span>
-                <span class="co-brandmeta" style="display:block">{{ __('checkout_ui.brand_meta') }}</span>
-            </span>
-        </a>
-        <a class="co-help" href="https://wa.me/{{ $waNumber }}?text={{ rawurlencode(__('checkout_ui.help_wa_text')) }}" target="_blank" rel="noopener noreferrer" data-wa-location="checkout">
-            <svg class="co-svg co-svg--sm" aria-hidden="true"><use href="#co-i-chat"/></svg> {{ __('checkout_ui.help') }}
-        </a>
-    </header>
-
-    @if ($items->isEmpty())
-        {{-- ── Carrito vacío ── --}}
-        <div class="co-wrap" style="display:block;max-width:594px">
-            <div class="co-main">
-                @if (session('error'))<div class="co-flash co-flash--error" role="alert" style="margin-top:20px">{{ session('error') }}</div>@endif
-                @if (session('success'))<div class="co-flash co-flash--ok" role="status" style="margin-top:20px">{{ session('success') }}</div>@endif
-                <div class="co-empty">
-                    <h2>{{ __('checkout_ui.empty_title') }}</h2>
-                    <p>{{ __('checkout_ui.empty_desc') }}</p>
-                    <a href="{{ route('tours.index', ['locale' => $locale]) }}" class="co-btn">{{ __('checkout_ui.explore_tours') }}</a>
-                </div>
-                <div class="co-seal"><svg class="co-svg" aria-hidden="true"><use href="#co-i-shield"/></svg> {{ __('checkout_ui.seal') }}</div>
-            </div>
+    {{-- Avisos del servidor (fechas vencidas, redirecciones de processPayment, validación) --}}
+    @if (session('success'))<div class="cf-flash cf-flash--ok" role="status">{{ session('success') }}</div>@endif
+    @if (session('error'))<div class="cf-flash cf-flash--error" role="alert">{{ session('error') }}</div>@endif
+    @if ($errors->any())
+        <div class="cf-flash cf-flash--error" role="alert">
+            <strong>{{ __('ui.fix_errors') }}</strong>
+            <ul>@foreach ($errors->all() as $msg)<li>{{ $msg }}</li>@endforeach</ul>
         </div>
-    @else
-    <form id="co-form" method="POST" action="{{ route('checkout.process', ['locale' => $locale]) }}" novalidate>
-        @csrf
-        <input type="hidden" name="customer_phone" id="co-phone-full" value="{{ old('customer_phone') }}">
+    @endif
 
-        <div class="co-wrap">
-            <div class="co-main">
+    {{-- Pago capturado con reserva pendiente / revisión manual. Persistente (PaymentLock). --}}
+    <div id="cf-review" class="cf-review" role="alert" aria-live="assertive" @unless ($paymentLock ?? null) hidden @endunless>
+        <b>{{ __('ui.payment_review_title') }}</b>
+        <p id="cf-review-msg">{{ $paymentLock['message'] ?? '' }}</p>
+        <span>{{ __('ui.payment_review_reference_label') }}</span><br>
+        <code id="cf-review-ref">{{ $paymentLock['reference'] ?? '' }}</code>
+        <button type="button" id="cf-review-copy">{{ __('ui.payment_review_copy') }}</button>
+    </div>
 
-                <div class="co-hero">
-                    <div class="co-eyebrow">{{ __('checkout_ui.eyebrow') }}</div>
-                    <h1 class="co-h1">{{ __('checkout_ui.h1_a') }} <i>{{ __('checkout_ui.h1_b') }}</i></h1>
-                    <p class="co-lede">{{ __('checkout_ui.lede') }}</p>
+    <div class="cf-layout">
+
+        @if ($cards->isEmpty())
+        {{-- ── Carrito vacío (estado de la maqueta, con recomendados reales) ── --}}
+        <section class="cf-panel cf-cart-panel cf-cart-empty" id="cf-cart">
+            <div class="cf-empty-cart-copy">
+                <h2 id="cf-empty-title" tabindex="-1">{{ __('checkout_ui.cf_empty_title') }}</h2>
+                <p>{{ __('checkout_ui.cf_empty_desc') }}</p>
+            </div>
+            @if ($recommended->isNotEmpty())
+                <h3 class="cf-empty-recommendation-title">{{ __('checkout_ui.cf_rec_title') }}</h3>
+                <div class="cf-recommendations cf-empty-recommendations">
+                    @foreach ($recommended as $rt)
+                        @include('checkout.partials.recommendation', ['rt' => $rt])
+                    @endforeach
                 </div>
+            @endif
+            <a class="cf-browse-tours" href="{{ route('tours.index', ['locale' => $locale]) }}">{{ __('checkout_ui.cf_view_all') }}</a>
+        </section>
+        @else
 
-                <ol class="co-steps" aria-label="{{ __('checkout_ui.steps_label') }}">
-                    <li class="co-step is-active" data-co-step="tour"><a href="#co-tours"><b>1</b><span>{{ __('checkout_ui.step_tour') }}</span></a></li>
-                    <li class="co-step" data-co-step="data"><a href="#co-data"><b>2</b><span>{{ __('checkout_ui.step_data') }}</span></a></li>
-                    <li class="co-step" data-co-step="pay"><a href="#co-pay"><b>3</b><span>{{ __('checkout_ui.step_pay') }}</span></a></li>
-                </ol>
-
-                {{-- Avisos del servidor (redirects de processPayment, fechas vencidas, validación) --}}
-                @if (session('success'))<div class="co-flash co-flash--ok" role="status">{{ session('success') }}</div>@endif
-                @if (session('error'))<div class="co-flash co-flash--error" role="alert">{{ session('error') }}</div>@endif
-                @if ($errors->any())
-                    <div class="co-flash co-flash--error" role="alert">
-                        <strong>{{ __('ui.fix_errors') }}</strong>
-                        <ul>@foreach ($errors->all() as $msg)<li>{{ $msg }}</li>@endforeach</ul>
-                    </div>
-                @endif
-
-                {{-- Pago capturado con reserva pendiente / revisión manual. Persistente (PaymentLock). --}}
-                <div id="co-review" class="co-review" role="alert" aria-live="assertive" @unless ($paymentLock ?? null) hidden @endunless>
-                    <b>{{ __('ui.payment_review_title') }}</b>
-                    <p id="co-review-msg">{{ $paymentLock['message'] ?? '' }}</p>
-                    <span>{{ __('ui.payment_review_reference_label') }}</span><br>
-                    <code id="co-review-ref">{{ $paymentLock['reference'] ?? '' }}</code>
-                    <button type="button" id="co-review-copy">{{ __('ui.payment_review_copy') }}</button>
-                </div>
-
-                {{-- ── Tarjeta(s) del tour + Sección 1: fecha, horario, personas ── --}}
-                <div id="co-tours" class="co-anchor" style="scroll-margin-top:78px">
-                @foreach ($items as $i => $item)
-                    @php
-                        $imgSrc = \App\Support\ImagePath::url($item['cover_image'] ?? null) ?: asset('assets/banners/Rectangle 19210.jpg');
-                        $pax = (int) $item['adults'] + (int) ($item['children'] ?? 0);
-                        $dep = $checkoutInfo['departure_times'][$item['tour_id'] ?? 0] ?? null;
-                        if (! empty($item['departure_slot'])) {
-                            $dep = ['time' => $item['departure_slot'], 'label' => $item['departure_slot']];
-                        }
-                        $depLabel = $dep ? $timeLabel($dep['time']) : null;
-                        $guide = $guideLabel($item['language'] ?? null);
-                        $dateExpired = (bool) ($item['date_expired'] ?? false);
-                        $dateValue = $item['travel_date'] ?? '';
-                        $minDate = $item['min_date'] ?? $minDateCart;
-                    @endphp
-
-                    <article class="co-tour" data-co-item data-row-id="{{ $item['row_id'] }}">
-                        <img src="{{ $imgSrc }}" alt="{{ __('checkout_ui.photo_alt', ['tour' => $item['title_snapshot']]) }}" width="108" height="112" @if ($i === 0) fetchpriority="high" @else loading="lazy" @endif>
-                        <div class="co-tour__body">
-                            <div class="co-overline">{{ __('checkout_ui.chosen') }}</div>
-                            <h2>{{ $item['title_snapshot'] }}</h2>
-                            @if (filled($item['duration'] ?? null) || $guide)
-                                <div class="co-tags">
-                                    @if (filled($item['duration'] ?? null))<span class="co-tag">{{ \App\Support\TourListing::durationLabel($item['duration']) }}</span>@endif
-                                    @if ($guide)<span class="co-tag co-tag--alt">{{ __('checkout_ui.guide', ['lang' => $guide]) }}</span>@endif
-                                </div>
-                            @endif
-                            <div class="co-tour__foot">
-                                <span class="co-price">{{ $usdShort($item['unit_price']) }} <small>{{ __('checkout_ui.per_person') }}</small></span>
-                                <span class="co-tour__actions">
-                                    <a class="co-linkbtn" href="{{ route('tours.index', ['locale' => $locale]) }}">{{ __('checkout_ui.change_tour') }}</a>
-                                    @if ($items->count() > 1)
-                                        <button type="button" class="co-linkbtn co-linkbtn--danger" data-co-remove>{{ __('checkout_ui.remove') }}</button>
-                                    @endif
-                                </span>
+        {{-- ── 01 Tus experiencias ── --}}
+        <section class="cf-panel cf-cart-panel" id="cf-cart" aria-labelledby="cf-h-cart">
+            <div class="cf-panel-head">
+                <h2 class="cf-section-title" id="cf-h-cart"><span class="cf-number">01</span> {{ __('checkout_ui.cf_sec1') }}</h2>
+                <span class="cf-count">{{ $cards->count() === 1 ? __('checkout_ui.cf_count_one') : __('checkout_ui.cf_count_many', ['count' => $cards->count()]) }}</span>
+            </div>
+            <p class="cf-panel-intro">{{ __('checkout_ui.cf_sec1_intro') }}</p>
+            <div id="cf-tour-list">
+                @foreach ($cards as $i => $c)
+                    @php $imgSrc = \App\Support\ImagePath::url($c['cover_image'] ?? null) ?: $placeholderImg; @endphp
+                    <article class="cf-tour-item" data-row-id="{{ $c['row_id'] }}">
+                        <div class="cf-tour-media">
+                            <img class="cf-tour-photo" src="{{ $imgSrc }}" alt="{{ __('checkout_ui.cf_photo_alt', ['tour' => $c['title_snapshot']]) }}" width="66" height="66" @if ($i > 0) loading="lazy" @endif decoding="async">
+                            <button class="cf-edit" data-cf-edit="{{ $c['row_id'] }}" type="button" aria-label="{{ __('checkout_ui.cf_edit_aria', ['tour' => $c['title_snapshot']]) }}">✎ {{ __('checkout_ui.cf_edit') }}</button>
+                        </div>
+                        <div class="cf-tour-body">
+                            <h3 class="cf-tour-name">{{ $c['title_snapshot'] }}</h3>
+                            <div class="cf-reservation-facts">
+                                <span class="cf-reservation-fact"><i>{!! $svgFact('calendar') !!}</i><span><em>{{ __('checkout_ui.cf_fact_date') }}</em> <b>{{ $dmy($c['travel_date'] ?? null) }}</b></span></span>
+                                <span class="cf-reservation-fact"><i>{!! $svgFact('users') !!}</i><span><em>{{ __('checkout_ui.cf_fact_pax') }}</em> <b>{{ $c['pax'] }}</b></span></span>
+                                <span class="cf-reservation-fact"><i>{!! $svgFact('clock') !!}</i><span><em>{{ __('checkout_ui.cf_fact_start') }}</em> <b>{{ $c['time_label'] ?: __('checkout_ui.cf_time_tbc') }}</b></span></span>
                             </div>
+                            <button class="cf-tour-extra" data-cf-details="{{ $c['row_id'] }}" type="button">{{ __('checkout_ui.cf_details') }} <span aria-hidden="true">⌄</span></button>
+                        </div>
+                        <div class="cf-price-side">
+                            @if ($c['save'] > 0)
+                                <div class="cf-old-row"><span class="cf-old-price">{{ $usd($c['old']) }}</span><span class="cf-discount-pill">−{{ $c['pct'] }}%</span></div>
+                                <div class="cf-save-line"><span class="cf-tag" aria-hidden="true">◆</span> {{ __('checkout_ui.cf_save', ['amount' => $usd($c['save'])]) }}</div>
+                            @endif
+                            <strong class="cf-final-price">{{ $usd($c['current']) }}</strong>
+                            @if ($c['pax'] > 1)<span class="cf-per-person">{{ __('checkout_ui.cf_per_person', ['amount' => $usd($c['unit_price'])]) }}</span>@endif
+                            <button class="cf-remove-tour" data-cf-remove="{{ $c['row_id'] }}" type="button" aria-label="{{ __('checkout_ui.cf_remove_aria', ['tour' => $c['title_snapshot']]) }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>{{ __('checkout_ui.cf_remove') }}</button>
                         </div>
                     </article>
-
-                    @if ($i === 0)
-                        <div class="co-sectionhead" style="margin-top:19px">
-                            <span class="co-num">1</span>
-                            <h2 id="co-h-date" style="margin:0;font-family:var(--co-title);font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.2px;color:#0b4035">{{ __('checkout_ui.sec_date') }}</h2>
-                        </div>
-                    @endif
-
-                    <div class="co-box co-stack co-tourbox" data-co-box data-row-id="{{ $item['row_id'] }}">
-                        <div class="co-field @if ($dateExpired) is-invalid @endif" data-co-field="date">
-                            <label class="co-label" for="co-date-{{ $i }}">{{ __('checkout_ui.date_label') }}</label>
-                            <input class="co-input" id="co-date-{{ $i }}" type="date" value="{{ $dateValue }}" min="{{ $minDate }}" required data-co-date aria-describedby="co-date-err-{{ $i }}">
-                            <div class="co-error" id="co-date-err-{{ $i }}" data-co-date-err role="alert">{{ $dateExpired ? ($item['date_expired_message'] ?? __('checkout_ui.date_invalid')) : __('checkout_ui.date_invalid') }}</div>
-                        </div>
-
-                        <div>
-                            @php
-                                // Varios horarios: se puede cambiar desde aquí (PATCH con departure_slot). Un solo horario: chip fijo.
-                                $slotAv = is_array($item['available_slots'] ?? null) ? $item['available_slots'] : [];
-                                $slotOptions = ! empty($slotAv['multiple_slots']) ? array_values($slotAv['slots'] ?? []) : [];
-                                $slotToday = ($item['travel_date'] ?? null) === ($slotAv['today'] ?? null);
-                                $slotAllowed = $slotToday ? ($slotAv['today_slots'] ?? []) : $slotOptions;
-                                $slotCurrent = $item['departure_slot'] ?? ($dep['time'] ?? null);
-                            @endphp
-                            @if (count($slotOptions) > 1)
-                                <div class="co-label" id="co-slot-label-{{ $i }}">{{ __('checkout_ui.time_label') }}</div>
-                                <div class="co-chips" role="group" aria-labelledby="co-slot-label-{{ $i }}" data-co-slots>
-                                    @foreach ($slotOptions as $s)
-                                        <button type="button" class="co-chip @if ($s === $slotCurrent) is-on @endif" data-co-slot="{{ $s }}" data-co-slot-label="{{ $timeLabel($s) }}" aria-pressed="{{ $s === $slotCurrent ? 'true' : 'false' }}" @disabled(! in_array($s, $slotAllowed, true))>
-                                            <svg class="co-svg" aria-hidden="true"><use href="#co-i-clock"/></svg> {{ $timeLabel($s) }}
-                                        </button>
-                                    @endforeach
-                                </div>
-                            @elseif ($depLabel)
-                                <div class="co-label">{{ __('checkout_ui.time_label') }}</div>
-                                <div class="co-chips">
-                                    <span class="co-chip is-on"><svg class="co-svg" aria-hidden="true"><use href="#co-i-clock"/></svg> {{ $depLabel }}</span>
-                                </div>
-                            @endif
-                            <small class="co-sub">{{ __('checkout_ui.time_note') }}</small>
-                        </div>
-
-                        <hr class="co-divider">
-
-                        <div>
-                            <div class="co-row">
-                                <div class="co-paxlabel">
-                                    <strong>{{ __('checkout_ui.pax_title') }}</strong>
-                                    <span class="co-muted">{{ __('checkout_ui.pax_sub') }}</span>
-                                </div>
-                                <div class="co-counter">
-                                    <button type="button" data-co-dec aria-label="{{ __('checkout_ui.pax_dec') }}"><svg class="co-svg" aria-hidden="true"><use href="#co-i-minus"/></svg></button>
-                                    <output data-co-pax aria-live="polite">{{ $pax }}</output>
-                                    <button type="button" data-co-inc aria-label="{{ __('checkout_ui.pax_inc') }}"><svg class="co-svg" aria-hidden="true"><use href="#co-i-plus"/></svg></button>
-                                </div>
-                            </div>
-                            <p class="co-paxnote" data-co-paxnote hidden>
-                                <a href="https://wa.me/{{ $waNumber }}?text={{ rawurlencode(__('checkout_ui.help_wa_text')) }}" target="_blank" rel="noopener noreferrer">{{ __('checkout_ui.pax_max_note', ['max' => 12]) }}</a>
-                            </p>
-                        </div>
-                    </div>
                 @endforeach
+            </div>
+            <div class="cf-total-card">
+                <div class="cf-total-left"><div class="cf-total-icon" aria-hidden="true">▤</div><div><strong>{{ __('checkout_ui.cf_total_title') }}</strong><small>{{ $totalMeta }}</small></div></div>
+                <div class="cf-total-right">
+                    <div class="cf-total-save">{{ $totalSave > 0 ? '◆ ' . __('checkout_ui.cf_total_save', ['amount' => $fmtShort($totalSave), 'pct' => $totalPct]) : __('checkout_ui.cf_no_discount') }}</div>
+                    <strong class="cf-total-number">{{ $usd($total) }}</strong>
                 </div>
+            </div>
+            <button class="cf-inline-action" id="cf-add-tour" type="button">＋ {{ __('checkout_ui.cf_add_tour') }}</button>
+        </section>
 
-                {{-- ── Sección 2: tus datos ── --}}
-                <section class="co-section" id="co-data" aria-labelledby="co-h-data">
-                    <div class="co-sectionhead"><span class="co-num">2</span><h2 id="co-h-data">{{ __('checkout_ui.sec_data') }}</h2></div>
-                    <div class="co-box co-stack" data-clarity-mask="true" data-hj-suppress>
-                        <div class="co-field" data-co-field="name">
-                            <label class="co-label" for="co-name">{{ __('checkout_ui.name_label') }}</label>
-                            <input class="co-input" id="co-name" name="customer_name" value="{{ old('customer_name') }}" placeholder="{{ __('checkout_ui.name_ph') }}" autocomplete="name" required data-hj-suppress>
-                            <div class="co-error" role="alert">{{ __('checkout_ui.name_invalid') }}</div>
-                        </div>
-                        <div class="co-field" data-co-field="phone">
-                            <label class="co-label" for="co-phone">{{ __('checkout_ui.phone_label') }}</label>
-                            <div class="co-telrow">
-                                <x-phone-country-select id="co-dial" class="co-select" />
-                                <input class="co-input" id="co-phone" type="tel" placeholder="{{ __('checkout_ui.phone_ph') }}" autocomplete="tel-national" inputmode="tel" maxlength="15" required data-hj-suppress>
-                            </div>
-                            <div class="co-error" role="alert">{{ __('checkout_ui.phone_invalid') }}</div>
-                        </div>
-                        <div class="co-field" data-co-field="email">
-                            <label class="co-label" for="co-email">{{ __('checkout_ui.email_label') }}</label>
-                            <input class="co-input" id="co-email" name="customer_email" type="email" value="{{ old('customer_email') }}" placeholder="{{ __('checkout_ui.email_ph') }}" autocomplete="email" required data-hj-suppress>
-                            <div class="co-error" role="alert">{{ __('checkout_ui.email_invalid') }}</div>
-                        </div>
-                        <div class="co-tip"><svg class="co-svg" aria-hidden="true"><use href="#co-i-shield"/></svg><div>{{ __('checkout_ui.tip') }}</div></div>
-
-                        <button type="button" class="co-optional" id="co-toggle-extra" aria-expanded="false" aria-controls="co-extra">
-                            <svg class="co-svg co-svg--sm" aria-hidden="true"><use href="#co-i-plus"/></svg> {{ __('checkout_ui.extra_toggle') }}
-                        </button>
-                        <div id="co-extra" class="co-optionalpanel" hidden>
-                            @if ($cartHasPickup ?? true)
-                                <label class="co-label" for="co-hotel">{{ __('checkout_ui.hotel_label') }}</label>
-                                <input class="co-input" id="co-hotel" name="pickup_point" list="co-hotel-options" maxlength="100" value="{{ old('pickup_point') }}" placeholder="{{ __('checkout_ui.hotel_ph') }}" autocomplete="off" data-hj-suppress>
-                                <datalist id="co-hotel-options">@foreach ($pickupSuggestions as $opt)<option value="{{ $opt }}"></option>@endforeach</datalist>
-                                <p class="co-sub">{{ __('checkout_ui.hotel_help') }}</p>
-                            @endif
-                            <label class="co-label" for="co-notes" style="margin-top:11px">{{ __('checkout_ui.notes_label') }}</label>
-                            <textarea class="co-input" id="co-notes" name="notes" maxlength="1000" placeholder="{{ __('checkout_ui.notes_ph') }}">{{ old('notes') }}</textarea>
-                        </div>
+        {{-- ── 02 Tus datos y pago ── --}}
+        <form id="cf-form" class="cf-form-wrap" method="POST" action="{{ route('checkout.process', ['locale' => $locale]) }}" novalidate>
+            @csrf
+            <section class="cf-panel" id="cf-datos" aria-labelledby="cf-h-datos">
+                <div class="cf-panel-head"><h2 class="cf-section-title" id="cf-h-datos"><span class="cf-number">02</span> {{ __('checkout_ui.cf_sec2') }}</h2><span style="font-size:10px;color:#76897b">{{ __('checkout_ui.cf_only_essential') }}</span></div>
+                <div class="cf-fields" data-clarity-mask="true" data-hj-suppress>
+                    <div class="cf-field">
+                        <label for="cf-fullname">{{ __('checkout_ui.cf_name') }}</label>
+                        <input id="cf-fullname" name="customer_name" autocomplete="name" placeholder="{{ __('checkout_ui.cf_name_ph') }}" value="{{ old('customer_name') }}" required data-hj-suppress>
+                        <div class="cf-field-err" id="cf-error-fullname" role="alert">{{ __('checkout_ui.cf_name_invalid') }}</div>
                     </div>
-                </section>
-
-                {{-- ── Sección 3: pago ── --}}
-                <section class="co-section" id="co-pay" aria-labelledby="co-h-pay">
-                    <div class="co-sectionhead"><span class="co-num">3</span><h2 id="co-h-pay">{{ __('checkout_ui.sec_pay') }}</h2></div>
-                    <div class="co-box">
-                        <div class="co-label" id="co-amount-label">{{ __('checkout_payment.amount_label') }}</div>
-                        <div class="co-paychoices" role="radiogroup" aria-labelledby="co-amount-label" style="margin-bottom:13px">
-                            @unless ($fullOnly)
-                            <label class="co-paychoice @if ($defaultMode === 'deposit') is-selected @endif">
-                                <input type="radio" name="payment_mode" value="deposit" @checked($defaultMode === 'deposit') @disabled(! $hasGateway)>
-                                <div><span>{{ __('checkout_payment.mode_deposit_title') }}</span><small>{{ __('checkout_payment.mode_deposit_sub') }}</small></div>
-                            </label>
-                            @endunless
-                            <label class="co-paychoice @if ($defaultMode === 'full') is-selected @endif">
-                                <input type="radio" name="payment_mode" value="full" @checked($defaultMode === 'full') @disabled(! $hasGateway)>
-                                <div><span>{{ __('checkout_payment.mode_full_title') }}</span><small>{{ __('checkout_payment.mode_full_sub') }}</small></div>
-                            </label>
-                            @unless ($fullOnly)
-                            <label class="co-paychoice co-paychoice--wide @if ($defaultMode === 'later') is-selected @endif">
-                                <input type="radio" name="payment_mode" value="later" @checked($defaultMode === 'later')>
-                                <div><span>{{ __('checkout_payment.mode_later_title') }}</span><small>{{ __('checkout_payment.mode_later_sub') }}</small></div>
-                            </label>
-                            @endunless
+                    <div class="cf-field">
+                        <label for="cf-phone">{{ __('checkout_ui.cf_phone') }}</label>
+                        <div class="cf-phone-combo">
+                            <x-phone-country-select id="cf-country" />
+                            <input type="tel" inputmode="tel" autocomplete="tel-national" id="cf-phone" placeholder="{{ __('checkout_ui.cf_phone_ph') }}" maxlength="15" required data-hj-suppress>
                         </div>
-                        @if ($fullOnly)
-                            <p class="co-sub" data-full-only-notice style="margin:-4px 0 12px">{{ __('checkout_payment.full_only_notice') }}</p>
-                        @endif
-
-                        @if ($hasGateway)
-                            <div id="co-methods" class="co-methods" @if ($defaultMode === 'later') hidden @endif>
-                                <hr class="co-divider" style="margin:12px 0">
-                                <div class="co-label" id="co-method-label">{{ __('checkout_payment.method_label') }}</div>
-                                <div class="co-paychoices" role="radiogroup" aria-labelledby="co-method-label">
-                                    @if ($methods['culqi'])
-                                        <label class="co-paychoice @if ($defaultMethod === 'culqi') is-selected @endif @unless ($methods['paypal']) co-paychoice--wide @endunless">
-                                            <input type="radio" name="pay_method" value="culqi" @checked($defaultMethod === 'culqi')>
-                                            <svg class="co-svg" aria-hidden="true"><use href="#co-i-card"/></svg>
-                                            <div><span>{{ __('checkout_payment.method_card') }}</span><small>{{ __('checkout_payment.method_card_sub') }}</small></div>
-                                        </label>
-                                    @endif
-                                    @if ($methods['paypal'])
-                                        <label class="co-paychoice @if ($defaultMethod === 'paypal') is-selected @endif @unless ($methods['culqi']) co-paychoice--wide @endunless">
-                                            <input type="radio" name="pay_method" value="paypal" @checked($defaultMethod === 'paypal')>
-                                            <div><span class="co-paypal-word">PayPal</span><small>{{ __('checkout_payment.method_paypal') }}</small></div>
-                                        </label>
-                                    @endif
-                                </div>
-                            </div>
-                        @else
-                            <p class="co-sub" style="margin-top:0" data-no-gateway>{{ $fullOnly ? __('checkout_payment.no_method_available') : __('checkout_ui.no_gateway') }}
-                                @if ($waNumber)<a href="https://wa.me/{{ $waNumber }}" rel="noopener" target="_blank">WhatsApp</a>@endif</p>
-                        @endif
-
-                        <div class="co-only-mobile">
-                            @include('checkout.partials.moneybox')
+                        <div class="cf-field-err" id="cf-error-phone" role="alert">{{ __('checkout_ui.cf_phone_invalid') }}</div>
+                    </div>
+                    <div class="cf-field">
+                        <label id="cf-lang-label">{{ __('checkout_ui.cf_lang') }}</label>
+                        <div class="cf-langs" role="group" aria-labelledby="cf-lang-label">
+                            <button type="button" class="cf-lang" data-cf-lang="es" aria-pressed="{{ $defaultLang === 'es' ? 'true' : 'false' }}">{{ __('checkout_ui.cf_lang_es') }}</button>
+                            <button type="button" class="cf-lang" data-cf-lang="en" aria-pressed="{{ $defaultLang === 'en' ? 'true' : 'false' }}">{{ __('checkout_ui.cf_lang_en') }}</button>
                         </div>
-
-                        <label class="co-agreement" id="co-terms-wrap">
-                            <input type="checkbox" name="accept_terms" value="1" id="co-terms" required>
-                            <span>{{ __('checkout_ui.terms_a') }} <button type="button" id="co-terms-link">{{ __('checkout_ui.terms_link') }}</button>.</span>
+                        <div class="cf-field-err" id="cf-error-language" role="alert">{{ __('checkout_ui.cf_lang_invalid') }}</div>
+                    </div>
+                    @if ($cartHasPickup ?? true)
+                    <fieldset class="cf-field cf-pickup" aria-describedby="cf-pickup-help cf-error-hotel">
+                        <legend>{{ __('checkout_ui.cf_pickup') }}</legend>
+                        <div>
+                            <label for="cf-hotel">{{ __('checkout_ui.cf_hotel') }}</label>
+                            <input id="cf-hotel" name="pickup_point" maxlength="100" placeholder="{{ __('checkout_ui.cf_hotel_ph') }}" value="{{ old('pickup_point') }}" aria-describedby="cf-hotel-help cf-error-hotel" autocomplete="off" required data-hj-suppress>
+                            <p class="cf-field-help" id="cf-hotel-help">{{ __('checkout_ui.cf_hotel_help') }}</p>
+                        </div>
+                        <label class="cf-pickup-option">
+                            <input type="checkbox" id="cf-pickup-later" name="pickup_pending" value="1" aria-labelledby="cf-pickup-later-title" aria-describedby="cf-pickup-later-description cf-pickup-help">
+                            <span>
+                                <strong id="cf-pickup-later-title">{{ __('checkout_ui.cf_pickup_later') }}</strong>
+                                <span id="cf-pickup-later-description">{{ __('checkout_ui.cf_pickup_later_desc') }}</span>
+                                <span class="cf-pickup-option-action cf-pickup-select" aria-hidden="true">{{ __('checkout_ui.cf_pickup_select') }}</span>
+                                <span class="cf-pickup-option-action cf-pickup-selected" aria-hidden="true">{{ __('checkout_ui.cf_pickup_pending') }}</span>
+                            </span>
                         </label>
-                        <div class="co-error" id="co-terms-err" role="alert">{{ __('checkout_ui.terms_error') }}</div>
-
-                        <p class="co-policy"><svg class="co-svg co-svg--sm" aria-hidden="true"><use href="#co-i-lock"/></svg> <span>{{ __('checkout_ui.secure_note') }}</span></p>
+                        <p class="cf-field-help" id="cf-pickup-help">{{ __('checkout_ui.cf_pickup_help') }}</p>
+                        <div class="cf-field-err" id="cf-error-hotel" role="alert" aria-live="polite">{{ __('checkout_ui.cf_pickup_invalid') }}</div>
+                    </fieldset>
+                    @endif
+                    <div class="cf-field">
+                        <label for="cf-email">{{ __('checkout_ui.cf_email') }}</label>
+                        <input type="email" name="customer_email" autocomplete="email" id="cf-email" placeholder="{{ __('checkout_ui.cf_email_ph') }}" value="{{ old('customer_email') }}" required data-hj-suppress>
+                        <div class="cf-data-purpose">{{ __('checkout_ui.cf_email_purpose') }}</div>
+                        <div class="cf-field-err" id="cf-error-email" role="alert">{{ __('checkout_ui.cf_email_invalid') }}</div>
                     </div>
+                </div>
+
+                <section id="cf-pago" class="cf-payment-inline" aria-labelledby="cf-h-pago">
+                    <div class="cf-payment-top">
+                        <h3 id="cf-h-pago">{{ __('checkout_ui.cf_pay_title') }}</h3>
+                        <ul id="cf-breakdown" aria-label="{{ __('checkout_ui.cf_pay_title') }}">
+                            @foreach ($cards as $c)
+                                <li><div>{{ $c['title_snapshot'] }}@if ($c['pax'] > 1) <small>× {{ $c['pax'] }}</small>@endif</div><b>{{ $usd($c['current']) }}</b></li>
+                            @endforeach
+                        </ul>
+                        <div class="cf-payment-total"><span>{{ __('checkout_ui.cf_pay_total') }}</span><strong id="cf-summary-today" aria-live="polite">{{ $usd($checkout['modes']['full']['due']) }}</strong></div>
+                    </div>
+
+                    @if ($hasGateway)
+                    <fieldset class="cf-payment-methods">
+                        <legend>{{ __('checkout_ui.cf_pay_method') }}</legend>
+                        @if ($methods['culqi'])
+                        <label class="cf-payment-method">
+                            <input type="radio" name="pay_method" value="culqi" @checked($defaultMethod === 'culqi')>
+                            <span class="cf-method-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18m-14 5h4"/></svg></span>
+                            <span>{{ __('checkout_ui.cf_method_card') }}</span>
+                        </label>
+                        @endif
+                        @if ($methods['paypal'])
+                        <label class="cf-payment-method">
+                            <input type="radio" name="pay_method" value="paypal" @checked($defaultMethod === 'paypal')>
+                            <span class="cf-method-icon cf-method-icon--paypal" aria-hidden="true">P</span>
+                            <span>{{ __('checkout_ui.cf_method_paypal') }}</span>
+                        </label>
+                        @endif
+                    </fieldset>
+
+                    <div class="cf-terms-wrap">
+                        <label class="cf-terms">
+                            <input type="checkbox" name="accept_terms" value="1" id="cf-terms" required>
+                            <span>{{ __('checkout_ui.cf_terms_a') }} <button type="button" class="cf-linkbtn" id="cf-terms-link">{{ __('checkout_ui.cf_terms_link') }}</button> {{ __('checkout_ui.cf_terms_b') }} <a href="{{ $legal['terms'] }}" target="_blank" rel="noopener">{{ __('checkout_ui.cf_terms_legal') }}</a>.</span>
+                        </label>
+                        <div class="cf-field-err" id="cf-error-terms" role="alert">{{ __('checkout_ui.cf_terms_invalid') }}</div>
+                    </div>
+
+                    <div id="cf-paypal-box" class="cf-paypal-box" hidden></div>
+                    <button type="submit" class="cf-cta cf-pay-now" id="cf-pay-now" @disabled($paymentLock ?? false)>{{ __('checkout_ui.cf_pay_cta', ['amount' => $usd($checkout['modes']['full']['due'])]) }}</button>
+                    @else
+                    <p class="cf-payment-status" data-no-gateway>{{ __('checkout_ui.cf_no_gateway') }} @if ($waNumber)<a href="https://wa.me/{{ $waNumber }}" rel="noopener" target="_blank">WhatsApp</a>@endif</p>
+                    @endif
+                    <div class="cf-payment-footer">
+                        <button type="button" id="cf-view-conditions">{{ __('checkout_ui.cf_conditions') }}</button>
+                    </div>
+                    <p class="cf-payment-status" id="cf-status" role="status" aria-live="polite"></p>
                 </section>
-
-                <div class="co-seal"><svg class="co-svg" aria-hidden="true"><use href="#co-i-shield"/></svg> {{ __('checkout_ui.seal') }}</div>
-            </div>
-
-            {{-- ── Resumen lateral (solo escritorio ≥1024) ── --}}
-            <aside class="co-aside" aria-label="{{ __('checkout_ui.summary') }}">
-                <div class="co-box">
-                    <h2>{{ __('checkout_ui.summary') }}</h2>
-                    @include('checkout.partials.moneybox')
-                    <button type="button" class="co-cta" data-co-cta>
-                        <span data-co-cta-label>{{ $defaultMode === 'later' ? __('checkout_ui.continue_later') : __('checkout_ui.continue_pay') }}</span>
-                        <svg class="co-svg" aria-hidden="true"><use href="#co-i-chevron"/></svg>
-                    </button>
-                </div>
-            </aside>
-        </div>
-
-        {{-- ── Barra inferior pegada (<1024) ── --}}
-        <div class="co-sticky">
-            <div class="co-sticky__price">
-                <small>{{ __('checkout_payment.pay_now_label') }}</small>
-                <strong data-co-due>{{ $usd($modes[$defaultMode]['due']) }}</strong>
-                <small data-co-sticky-note>{{ __('checkout_payment.pay_now_' . $defaultMode . '_note') }}</small>
-            </div>
-            <button type="button" class="co-cta" data-co-cta>
-                <span data-co-cta-label>{{ $defaultMode === 'later' ? __('checkout_ui.continue_later') : __('checkout_ui.continue_pay') }}</span>
-                <svg class="co-svg" aria-hidden="true"><use href="#co-i-chevron"/></svg>
-            </button>
-        </div>
-    </form>
-
-    {{-- ── Sheet: Revisa antes de pagar ── --}}
-    <div class="co-modal" id="co-modal-review" hidden>
-        <div class="co-veil" data-co-close></div>
-        <section class="co-sheet" role="dialog" aria-modal="true" aria-labelledby="co-review-title">
-            <div class="co-sheettop">
-                <h3 id="co-review-title">{{ __('checkout_ui.review_title') }}</h3>
-                <button class="co-close" type="button" data-co-close aria-label="{{ __('checkout_ui.close') }}">×</button>
-            </div>
-            <div class="co-sheetcontent">
-                <p class="co-sheetlead" data-co-review-lead>{{ __('checkout_ui.review_lead') }}</p>
-                <div data-co-review-items></div>
-                <div class="co-moneybox">
-                    <div class="co-moneyline"><span>{{ __('checkout_payment.total_label') }}</span><strong data-co-r-total></strong></div>
-                    <div class="co-moneyline"><span>{{ __('checkout_ui.review_mode') }}</span><strong data-co-r-mode></strong></div>
-                    <div class="co-moneyline co-moneyline--big"><span>{{ __('checkout_payment.pay_now_label') }}</span><strong data-co-r-due></strong></div>
-                </div>
-                <div class="co-msg" id="co-msg" role="alert"></div>
-                @if ($methods['culqi'])
-                <button type="button" class="co-sheet-cta" id="co-pay-culqi" hidden>
-                    <svg class="co-svg" aria-hidden="true"><use href="#co-i-card"/></svg> <span data-co-culqi-label></span>
-                </button>
-                @endif
-                <div class="co-paypal-wrap" id="co-paypal-buttons" hidden></div>
-                <button type="button" class="co-sheet-cta" id="co-confirm-later" hidden>{{ __('checkout_ui.confirm_later_cta') }}</button>
-            </div>
-        </section>
+            </section>
+        </form>
+        @endif
     </div>
-
-    {{-- ── Sheet: Condiciones de reserva ── --}}
-    <div class="co-modal" id="co-modal-terms" hidden>
-        <div class="co-veil" data-co-close></div>
-        <section class="co-sheet" role="dialog" aria-modal="true" aria-labelledby="co-terms-title">
-            <div class="co-sheettop">
-                <h3 id="co-terms-title">{{ __('checkout_payment.conditions_title') }}</h3>
-                <button class="co-close" type="button" data-co-close aria-label="{{ __('checkout_ui.close') }}">×</button>
-            </div>
-            <div class="co-sheetcontent">
-                <div class="co-cond" style="margin-top:0"><strong>{{ __('checkout_payment.conditions_cancel_title') }}</strong><p>{{ __('checkout_payment.conditions_cancel_body') }}</p></div>
-                <div class="co-cond co-cond--warm"><strong>{{ __('checkout_payment.conditions_payment_title') }}</strong><p>{{ __('checkout_payment.conditions_payment_body') }}</p></div>
-                <div class="co-cond"><strong>{{ __('checkout_payment.conditions_schedule_title') }}</strong><p>{{ __('checkout_payment.conditions_schedule_body') }}</p></div>
-                @if (filled($checkoutInfo['cancellation_summary'] ?? null))
-                    <div class="co-cond co-cond--warm"><p>{{ $checkoutInfo['cancellation_summary'] }}</p></div>
-                @endif
-                <div class="co-links">
-                    <a href="{{ $legal['terms'] }}" target="_blank" rel="noopener">{{ __('checkout_ui.conditions_links_terms') }}</a>
-                    <a href="{{ $legal['privacy'] }}" target="_blank" rel="noopener">{{ __('checkout_ui.conditions_links_privacy') }}</a>
-                    <a href="{{ $checkoutInfo['refund_policy_url'] ?? $legal['refund'] }}" target="_blank" rel="noopener">{{ __('checkout_ui.conditions_links_refund') }}</a>
-                    <a href="{{ $legal['complaints'] }}" target="_blank" rel="noopener">{{ __('checkout_ui.conditions_links_complaints') }}</a>
-                </div>
-                <button type="button" class="co-sheet-cta" data-co-close>{{ __('checkout_ui.close') }}</button>
-            </div>
-        </section>
-    </div>
-    @endif
 </div>
+</div>
+</div>
+
+{{-- Contenido de las ventanas (sheets). Todo renderizado en servidor con datos reales; el JS solo lo copia. --}}
+@foreach ($cards as $c)
+    @php $d = $details[$c['row_id']] ?? ['city' => null, 'includes' => [], 'excludes' => [], 'schedule' => [], 'cancellation' => null]; @endphp
+    <template id="cf-tpl-details-{{ $c['row_id'] }}">
+        <p><b>{{ $c['title_snapshot'] }}</b>@if (filled($d['city'] ?? null)) · {{ $d['city'] }}@endif</p>
+        <div class="cf-info-list">
+            @if (! empty($d['includes']))
+                <div class="cf-info-row"><strong>✓ {{ __('checkout_ui.cf_includes') }}</strong>@foreach ($d['includes'] as $v)<div>• {{ $v }}</div>@endforeach</div>
+            @endif
+            @if (! empty($d['excludes']))
+                <div class="cf-info-row"><strong>◌ {{ __('checkout_ui.cf_excludes') }}</strong>@foreach ($d['excludes'] as $v)<div>• {{ $v }}</div>@endforeach</div>
+            @endif
+            @if (! empty($d['schedule']))
+                <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_schedule') }}</strong>@foreach ($d['schedule'] as $v)<div>{{ $v }}</div>@endforeach</div>
+            @endif
+            @if (filled($d['cancellation'] ?? null))
+                <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cancellation') }}</strong>{{ $d['cancellation'] }}</div>
+            @endif
+            @if (empty($d['includes']) && empty($d['excludes']) && empty($d['schedule']) && blank($d['cancellation'] ?? null))
+                <div class="cf-info-row">{{ __('checkout_ui.cf_sheet_no_details') }}</div>
+            @endif
+        </div>
+        <button class="cf-solid-btn" style="width:100%;margin-top:10px" data-cf-close type="button">{{ __('checkout_ui.cf_understood') }}</button>
+    </template>
+@endforeach
+
+<template id="cf-tpl-add">
+    <div class="cf-recommendations">
+        @forelse ($recommended as $rt)
+            @include('checkout.partials.recommendation', ['rt' => $rt])
+        @empty
+            <p>{{ __('checkout_ui.cf_no_recs') }}</p>
+        @endforelse
+    </div>
+    <a class="cf-browse-tours" href="{{ route('tours.index', ['locale' => $locale]) }}" target="_blank" rel="noopener">{{ __('checkout_ui.cf_view_all') }}</a>
+</template>
+
+<template id="cf-tpl-conditions">
+    <div class="cf-info-list">
+        <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cond_cancel') }}</strong>{{ filled($legalTexts['cancellation'] ?? null) ? $legalTexts['cancellation'] : __('checkout_payment.cancellation_full') }}</div>
+        <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cond_pickup') }}</strong>{{ __('checkout_ui.cf_cond_pickup_body') }}</div>
+        <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cond_pay') }}</strong>{{ __('checkout_ui.cf_cond_pay_body') }}</div>
+        @if (filled($legalTexts['refund_days'] ?? null))
+            <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cond_refund') }}</strong>{{ __('checkout_ui.cf_cond_refund_body', ['days' => $legalTexts['refund_days']]) }}</div>
+        @endif
+        <div class="cf-info-row cf-info-links">
+            <a href="{{ $legal['terms'] }}" target="_blank" rel="noopener">{{ __('checkout_ui.conditions_links_terms') }}</a>
+            <a href="{{ $legal['privacy'] }}" target="_blank" rel="noopener">{{ __('checkout_ui.conditions_links_privacy') }}</a>
+            <a href="{{ $legal['refund'] }}" target="_blank" rel="noopener">{{ __('checkout_ui.conditions_links_refund') }}</a>
+            <a href="{{ $legal['complaints'] }}" target="_blank" rel="noopener">{{ __('checkout_ui.conditions_links_complaints') }}</a>
+        </div>
+    </div>
+    <button type="button" class="cf-solid-btn" style="width:100%" data-cf-close>{{ __('checkout_ui.cf_cond_back') }}</button>
+</template>
+
+<div class="cf-overlay" id="cf-overlay" role="presentation"><div class="cf-sheet" id="cf-sheet" role="dialog" aria-modal="true" aria-label="{{ __('checkout_ui.cf_sheet_details') }}"><div id="cf-sheet-body"></div></div></div>
 @endsection
 
-@if ($items->isNotEmpty())
 @php
     $paypalClientId = \App\Models\Setting::get('paypal_client_id') ?: config('services.paypal.client_id');
     $paypalLocale = ['es' => 'es_PE', 'en' => 'en_US', 'pt' => 'pt_BR'][$locale] ?? 'en_US';
+    $cfg = $cartPage['configs'] ?? [];
 
-    $coConfig = [
+    $jsItems = $cards->map(function ($c) use ($cfg) {
+        $slot = $c['departure_slot'] ?? null;
+        $conf = $cfg[$c['row_id']] ?? null;
+        if (! $slot && $conf && ! empty($c['available_slots']['slots'])) {
+            $slot = $c['departure_time'] ?? null;
+        }
+
+        return [
+            'row_id' => $c['row_id'],
+            'tour_id' => $c['tour_id'] ?? null,
+            'title' => $c['title_snapshot'] ?? '',
+            'date' => $c['travel_date'] ?? null,
+            'pax' => $c['pax'],
+            'slot' => $slot,
+            'cfg' => $conf,
+        ];
+    })->values()->all();
+
+    $jsRecs = [];
+    foreach ($recommended as $rt) {
+        $jsRecs[$rt->id] = ($cartPage['configs_recommended'][$rt->id] ?? []) + ['title' => $rt->title];
+    }
+
+    $cfConfig = [
         'locale' => $locale,
         'checkout' => $checkout,
         'items' => $jsItems,
-        // type/value permiten replicar el descuento en el recálculo optimista del JS (el servidor reconcilia).
-        'coupon' => [
-            'code' => $couponCode,
-            'discount' => (float) $checkout['discount'],
-            'type' => $couponCode ? config('cart.coupons.'.$couponCode.'.type') : null,
-            'value' => $couponCode ? config('cart.coupons.'.$couponCode.'.value') : null,
-        ],
-        'defaultMode' => $defaultMode,
+        'recs' => $jsRecs,
+        'hasPickup' => (bool) ($cartHasPickup ?? true),
         'defaultMethod' => $defaultMethod,
         'hasGateway' => $hasGateway,
         'paypal' => (bool) ($methods['paypal'] && $paypalClientId),
         'culqi' => (bool) $methods['culqi'],
-        'maxPax' => 12,
+        'maxPax' => 20,
         'paymentLock' => $paymentLock ?? null,
         'urls' => [
+            'cartStore' => route('cart.store', ['locale' => $locale]),
             'cartUpdate' => route('cart.update', ['locale' => $locale, 'rowId' => '__ROW__']),
             'cartDestroy' => route('cart.destroy', ['locale' => $locale, 'rowId' => '__ROW__']),
-            'cartIndex' => route('cart.index', ['locale' => $locale]),
             'contact' => route('cart.contact', ['locale' => $locale]),
             'tours' => route('tours.index', ['locale' => $locale]),
         ],
         'i18n' => [
-            'adultOne' => __('checkout_ui.adult_one'),
-            'adultMany' => __('checkout_ui.adult_many'),
-            'peopleOne' => __('checkout_ui.people_one'),
-            'peopleMany' => __('checkout_ui.people_many'),
-            'discountLine' => __('checkout_ui.discount_line', ['code' => ':code']),
-            'discountPlain' => __('checkout_ui.discount_plain'),
-            'modeDeposit' => __('checkout_payment.pay_now_deposit_note'),
-            'modeFull' => __('checkout_payment.pay_now_full_note'),
-            'modeLater' => __('checkout_payment.pay_now_later_note'),
-            'balanceLabel' => __('checkout_payment.balance_label'),
-            'laterBalanceLabel' => __('checkout_ui.later_balance_label'),
-            'continuePay' => __('checkout_ui.continue_pay'),
-            'continueLater' => __('checkout_ui.continue_later'),
-            'reviewLead' => __('checkout_ui.review_lead'),
-            'reviewLeadLater' => __('checkout_ui.review_lead_later'),
-            'payCard' => __('checkout_ui.pay_card_cta', ['amount' => ':amount']),
-            'processing' => __('checkout_ui.processing'),
+            'payCta' => __('checkout_ui.cf_pay_cta', ['amount' => ':amount']),
+            'payBusy' => __('checkout_ui.cf_pay_cta_busy'),
+            'fixFields' => __('checkout_ui.cf_fix_fields'),
             'genericError' => __('checkout_ui.generic_error'),
-            'fixFields' => __('checkout_ui.fix_fields'),
-            'dateSavedError' => __('checkout_ui.date_saved_error'),
-            'paypalError' => __('checkout_ui.paypal_error'),
-            'removeConfirm' => __('checkout_ui.remove_confirm'),
+            'saveError' => __('checkout_ui.cf_save_error'),
+            'dateInvalid' => __('checkout_ui.cf_date_invalid'),
+            'phoneInvalid' => __('checkout_ui.cf_phone_invalid'),
+            'nameInvalid' => __('checkout_ui.cf_name_invalid'),
+            'emailInvalid' => __('checkout_ui.cf_email_invalid'),
+            'pickupInvalid' => __('checkout_ui.cf_pickup_invalid'),
+            'termsInvalid' => __('checkout_ui.cf_terms_invalid'),
+            'close' => __('checkout_ui.cf_close'),
+            'sheetDetails' => __('checkout_ui.cf_sheet_details'),
+            'sheetAdd' => __('checkout_ui.cf_sheet_add'),
+            'cfgTitle' => __('checkout_ui.cf_cfg_title'),
+            'editTitle' => __('checkout_ui.cf_edit_title'),
+            'condTitle' => __('checkout_ui.cf_cond_title'),
+            'cfgPrice' => __('checkout_ui.cf_cfg_price', ['title' => ':title', 'price' => ':price']),
+            'date' => __('checkout_ui.cf_date'),
+            'pickSlot' => __('checkout_ui.cf_pick_slot'),
+            'slotNote' => __('checkout_ui.cf_slot_note'),
+            'travelers' => __('checkout_ui.cf_travelers'),
+            'minus' => __('checkout_ui.cf_minus'),
+            'plus' => __('checkout_ui.cf_plus'),
+            'provisional' => __('checkout_ui.cf_provisional', ['amount' => ':amount']),
+            'back' => __('checkout_ui.cf_back'),
+            'removeTour' => __('checkout_ui.cf_remove_tour'),
+            'addCart' => __('checkout_ui.cf_add_cart'),
+            'saveChanges' => __('checkout_ui.cf_save_changes'),
+            'saving' => __('checkout_ui.cf_saving'),
             'copy' => __('ui.payment_review_copy'),
             'copied' => __('ui.payment_review_copied'),
             'culqiTitle' => __('checkout_culqi.checkout_title'),
             'culqiScriptFail' => __('checkout_culqi.script_failed'),
             'culqiTokenError' => __('checkout_culqi.token_error'),
             'culqiFailed' => __('checkout_culqi.charge_failed'),
+            'paypalError' => __('checkout_ui.paypal_error'),
             'paypalCreateFailed' => __('checkout_paypal.create_order_failed'),
             'paymentFailed' => __('booking.payment_failed'),
-            'dateInvalid' => __('checkout_ui.date_invalid'),
         ],
     ];
 @endphp
 @push('scripts')
-@if ($coConfig['culqi'])
+@if ($cfConfig['culqi'])
 {{-- Culqi Checkout v4 (https://docs.culqi.com/es/documentacion/checkout/v4) --}}
 <script src="https://checkout.culqi.com/js/v4" defer></script>
 @endif
-@if ($coConfig['paypal'])
+@if ($cfConfig['paypal'])
 <script src="https://www.paypal.com/sdk/js?client-id={{ $paypalClientId }}&currency=USD&intent=capture&locale={{ $paypalLocale }}&components=buttons&disable-funding=card,credit,paylater" data-namespace="paypal_sdk" defer></script>
 @endif
-<script>window.LVT_CO = {!! json_encode($coConfig, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!};</script>
-<script src="{{ asset('js/checkout.js') }}?v=20261124a" defer></script>
+<script>window.LVT_CF = {!! json_encode($cfConfig, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!};</script>
+<script src="{{ asset('js/checkout-final.js') }}?v=20261125a" defer></script>
 @endpush
-@endif
