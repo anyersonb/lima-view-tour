@@ -79,4 +79,12 @@ return [
         'cache_ttl' => (int) env('BOOKING_SOCIAL_PROOF_TTL', 3600),
     ],
 
+    /*
+     | Pago del 100 % únicamente en la web (decisión del cliente, 25-nov-2026).
+     | true: el checkout solo ofrece/acepta pago completo; adelanto 50 % y
+     | "reservar y pagar después" no se ofrecen ni se aceptan desde la web.
+     | El backend de saldos y links de pago NO se toca.
+     */
+    'only_full_payment' => (bool) env('BOOKING_ONLY_FULL_PAYMENT', true),
+
 ];

@@ -49,6 +49,31 @@ class PaymentPlan
     public const FULL_PAYMENT_WITHIN_HOURS = 48;
 
     /**
+     * Decisión del cliente (25-nov-2026): la web SOLO ofrece pago del 100 %.
+     * El backend de adelanto/saldo/links de pago sigue intacto (operador,
+     * /pagar/*, saldos pendientes); solo se deja de ofrecer en el checkout.
+     * Apagable con BOOKING_ONLY_FULL_PAYMENT=false (los tests del backend de
+     * adelanto lo apagan).
+     */
+    public static function onlyFull(): bool
+    {
+        return (bool) config('booking.only_full_payment', true);
+    }
+
+    /**
+     * Modo efectivo de un cobro hecho desde el checkout web: con `onlyFull()`
+     * SIEMPRE full, lo que mande el cliente (deposit, later o basura) se ignora.
+     */
+    public static function webMode(mixed $requested = null): string
+    {
+        if (self::onlyFull()) {
+            return self::FULL;
+        }
+
+        return self::normalize($requested) ?? self::FULL;
+    }
+
+    /**
      * ¿Algún ítem del carrito sale en menos de 48 h? Entonces solo vale
      * `full`. Cada ítem se mide con SU tour, fecha y horario (hora de Lima).
      *

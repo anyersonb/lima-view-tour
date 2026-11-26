@@ -23,7 +23,7 @@ class CheckoutPayment
         $amounts = PaymentPlan::amounts($total);
         $methods = CheckoutInfo::paymentMethods();
         // Salida en menos de 48 h (mismo día o mañana cercano): solo 100% ahora.
-        $fullOnly = PaymentPlan::mustPayInFull($items);
+        $fullOnly = PaymentPlan::onlyFull() || PaymentPlan::mustPayInFull($items);
 
         if (! $methods['any']) {
             // Sin Culqi y con PayPal oculto: el checkout no puede cobrar. Se avisa al cliente

@@ -12,6 +12,7 @@ use App\Services\AbandonedCartService;
 use App\Services\CartService;
 use App\Services\PaymentLockService;
 use App\Support\BookingCalendar;
+use App\Support\CartPageData;
 use App\Support\CheckoutPayment;
 use App\Support\TourFlags;
 use Illuminate\Http\JsonResponse;
@@ -150,7 +151,28 @@ class CartController extends Controller
         // metodos, endpoints y payloads GA4, todos calculados en servidor.
         $checkout = CheckoutPayment::build($items, (float) $subtotal, (float) $discount, (float) $total, $locale);
 
+        // Carrito final (maqueta 25-nov-2026): datos reales para las ventanas
+        // "¿Qué incluye?", "Editar", "Añadir otro tour" y las condiciones.
+        $cartPage = ['details' => [], 'configs' => [], 'recommended' => collect(), 'legal' => []];
+        try {
+            $toursById = Tour::query()->whereIn('id', $items->pluck('tour_id')->filter()->unique()->all())->get()->keyBy('id');
+            foreach ($items as $it) {
+                $t = $toursById->get($it['tour_id'] ?? null);
+                if ($t) {
+                    $cartPage['details'][$it['row_id']] = CartPageData::details($t, $it['departure_slot'] ?? null, $locale);
+                    $cartPage['configs'][$it['row_id']] = CartPageData::configFor($t);
+                }
+            }
+            $cartPage['recommended'] = CartPageData::recommended($items, 3);
+            $cartPage['configs_recommended'] = $cartPage['recommended']->mapWithKeys(fn (Tour $t) => [$t->id => CartPageData::configFor($t)])->all();
+            $cartPage['legal'] = CartPageData::legal($locale);
+        } catch (\Throwable $e) {
+            Log::warning('CartController@index: cart page data failed', ['error' => $e->getMessage()]);
+        }
+        $cartPage['configs_recommended'] ??= [];
+
         return view('checkout', compact(
+            'cartPage',
             'checkout',
             'items',
             'subtotal',

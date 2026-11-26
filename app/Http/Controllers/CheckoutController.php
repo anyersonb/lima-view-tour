@@ -122,6 +122,14 @@ class CheckoutController extends Controller
                     ->with('error', __('checkout_payment.pay_now_via_gateway'));
             }
 
+            // Web solo 100 %: "reservar y pagar después" ya no se ofrece ni se acepta.
+            if (PaymentPlan::onlyFull()) {
+                return redirect()
+                    ->back()
+                    ->withInput()
+                    ->with('error', __('checkout_ui.cf_later_unavailable'));
+            }
+
             // Salida en menos de 48 h: no se reserva sin pagar (solo pago 100% ahora).
             if (PaymentPlan::mustPayInFull($items)) {
                 return redirect()
@@ -245,6 +253,9 @@ class CheckoutController extends Controller
                 return response()->json($this->paymentLock->blockedResponsePayload($lock), 409);
             }
 
+            // Contrato del checkout final (nombre y apellido, recojo o "aún no tengo"): antes de crear la orden.
+            $this->applyCheckoutContract($request, $locale, true);
+
             // B4: aceptar términos es obligatorio para crear una orden nueva.
             // No se repite en paypalCaptureOrder(): exigirlo ahí dejaría
             // "cobrado sin reserva" si alguien manipula el payload de
@@ -283,7 +294,8 @@ class CheckoutController extends Controller
 
             // Salida en menos de 48 h: solo pago 100% ahora (también en el servidor,
             // no solo oculto en el front).
-            if (($validated['payment_mode'] ?? PaymentPlan::FULL) !== PaymentPlan::FULL && PaymentPlan::mustPayInFull($items)) {
+            $validated['payment_mode'] = PaymentPlan::webMode($validated['payment_mode'] ?? null);
+            if ($validated['payment_mode'] !== PaymentPlan::FULL && PaymentPlan::mustPayInFull($items)) {
                 return response()->json(['code' => 'full_payment_required', 'error' => __('checkout_payment.full_only_required')], 422);
             }
 
@@ -364,6 +376,51 @@ class CheckoutController extends Controller
     }
 
     /**
+     * Contrato del checkout final (25-nov-2026), solo cuando el formulario manda
+     * `pickup_pending` (el checkout viejo, los links de pago y los tests no lo
+     * mandan, así que nada cambia para ellos):
+     *
+     *  - "Aún no tengo hotel ni punto de recojo" marcada: pickup_point queda con
+     *    el texto "Recojo pendiente de coordinar" (en el idioma del cliente) para
+     *    que la reserva, el admin y los correos lo muestren tal cual. Sin migración.
+     *  - Con $enforce (antes de cobrar): nombre y apellido, y recojo obligatorio
+     *    (hotel/dirección o la casilla) si algún tour del carrito ofrece recojo.
+     *    En captura de PayPal NO se exige (el dinero ya se movió).
+     *
+     * Los errores salen como 422 por campo, el mismo formato que el resto del cobro.
+     */
+    private function applyCheckoutContract(Request $request, string $locale, bool $enforce): void
+    {
+        if (! $request->has('pickup_pending')) {
+            return;
+        }
+
+        $pending = filter_var($request->input('pickup_pending'), FILTER_VALIDATE_BOOLEAN);
+        $errors = [];
+
+        if ($pending) {
+            $request->merge([
+                'pickup_point' => __('checkout_ui.cf_pickup_pending', [], $locale),
+                'pickup_detail' => null,
+            ]);
+        } elseif ($enforce && trim((string) $request->input('pickup_point')) === ''
+            && \App\Support\CartPageData::cartHasPickup($this->cart->items())) {
+            $errors['pickup_point'] = [__('checkout_ui.cf_pickup_invalid', [], $locale)];
+        }
+
+        if ($enforce) {
+            $name = trim((string) $request->input('customer_name'));
+            if ($name !== '' && count(preg_split('/\s+/u', $name) ?: []) < 2) {
+                $errors['customer_name'] = [__('checkout_ui.cf_name_invalid', [], $locale)];
+            }
+        }
+
+        if ($errors !== []) {
+            throw \Illuminate\Validation\ValidationException::withMessages($errors);
+        }
+    }
+
+    /**
      * B2: arma el objeto `payer` de la Orders v2 API a partir de lo que el
      * cliente ya escribió en el checkout, para que el formulario de invitado
      * de PayPal llegue prellenado (menos campos que volver a teclear). Cada
@@ -435,6 +492,7 @@ class CheckoutController extends Controller
             $request->merge(['tour_language' => is_string($request->input('tour_language')) ? TourLanguage::normalize($request->input('tour_language')) : $request->input('tour_language')]);
         }
 
+        $this->applyCheckoutContract($request, $locale, false);
         $this->fillTravelDateFromCart($request);
 
         $validated = $request->validate([
@@ -725,6 +783,7 @@ class CheckoutController extends Controller
             $request->merge(['tour_language' => is_string($request->input('tour_language')) ? TourLanguage::normalize($request->input('tour_language')) : $request->input('tour_language')]);
         }
 
+        $this->applyCheckoutContract($request, $locale, true);
         $this->fillTravelDateFromCart($request);
 
         $validated = $request->validate([
@@ -778,7 +837,8 @@ class CheckoutController extends Controller
             }
 
             // Salida en menos de 48 h: solo pago 100% ahora.
-            if (($validated['payment_mode'] ?? PaymentPlan::FULL) !== PaymentPlan::FULL && PaymentPlan::mustPayInFull($items)) {
+            $validated['payment_mode'] = PaymentPlan::webMode($validated['payment_mode'] ?? null);
+            if ($validated['payment_mode'] !== PaymentPlan::FULL && PaymentPlan::mustPayInFull($items)) {
                 return response()->json(['success' => false, 'code' => 'full_payment_required', 'message' => __('checkout_payment.full_only_required')], 422);
             }
 
