@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\BlogController;
+use App\Http\Controllers\BookingTrackingController;
+use App\Http\Middleware\TrackingPrivacyHeaders;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\ComplaintController;
@@ -261,6 +263,30 @@ Route::prefix('{locale}')
         Route::post('/libro-de-reclamaciones/registrar', [ComplaintController::class, 'submit'])
             ->middleware('throttle:6,1')
             ->name('complaints.submit');
+
+        // ── Seguimiento de la compra (27-nov-2026) ──────────────────────────
+        // Sin login: la URL con token (48 car. aleatorios, en BD, rotable) es la credencial.
+        // noindex + no-store + no-referrer (TrackingPrivacyHeaders). Las rutas fijas (recuperar)
+        // van ANTES de {token}. Token inválido => 404 genérico idéntico. Nunca id ni referencia como credencial.
+        Route::middleware(TrackingPrivacyHeaders::class)->group(function () {
+            Route::get('/mi-reserva/recuperar', [BookingTrackingController::class, 'recoverForm'])
+                ->middleware('throttle:30,1')
+                ->name('tracking.recover');
+            Route::post('/mi-reserva/recuperar', [BookingTrackingController::class, 'recover'])
+                ->middleware('throttle:tracking-recover')
+                ->name('tracking.recover.send');
+            Route::get('/mi-reserva/{token}', [BookingTrackingController::class, 'show'])
+                ->middleware('throttle:30,1')
+                ->name('tracking.show');
+            Route::post('/mi-reserva/{token}/recojo/{reference}', [BookingTrackingController::class, 'pickup'])
+                ->where('reference', '[A-Za-z0-9\-]{4,32}')
+                ->middleware('throttle:5,1')
+                ->name('tracking.pickup');
+            Route::get('/mi-reserva/{token}/calendario/{reference}', [BookingTrackingController::class, 'ics'])
+                ->where('reference', '[A-Za-z0-9\-]{4,32}')
+                ->middleware('throttle:30,1')
+                ->name('tracking.ics');
+        });
 
         // ── Customer portal (Fase 1) ──────────────────────────────────────
         Route::get('/ingresar', [LoginController::class, 'showForm'])->name('customer.login');

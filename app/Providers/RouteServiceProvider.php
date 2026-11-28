@@ -48,6 +48,11 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->ip());
         });
 
+        // Seguimiento: "Perdí mi enlace" (referencia + correo). 5/min por IP; además hay tope por correo en el controlador.
+        RateLimiter::for('tracking-recover', function (Request $request) {
+            return Limit::perMinute(5)->by($request->ip());
+        });
+
         RateLimiter::for('checkout', function (Request $request) {
             return Limit::perMinute(5)->by($request->ip());
         });

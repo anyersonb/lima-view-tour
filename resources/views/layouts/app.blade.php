@@ -237,17 +237,18 @@
         <script async src="https://www.googletagmanager.com/gtag/js?id={{ $gaId }}"></script>
         <script>
             gtag('js', new Date());
-            gtag('config', '{{ $gaId }}', { anonymize_ip: true });
+            {{-- Seguimiento con token ($trackingPage): GA recibe una ruta anonimizada, nunca el token. --}}
+            gtag('config', '{{ $gaId }}', { anonymize_ip: true @if ($trackingPage ?? false), page_path: '/mi-reserva/*', page_location: location.origin + '/mi-reserva/*' @endif });
         </script>
     @endif
 
-    @if ($gtmId)
+    @if ($gtmId && ! ($trackingPage ?? false))
         <script>
             (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','{{ $gtmId }}');
         </script>
     @endif
 
-    @if ($fbPixel)
+    @if ($fbPixel && ! ($trackingPage ?? false))
         <script>
             !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
             fbq('init', '{{ $fbPixel }}');
@@ -292,7 +293,7 @@
     {{-- Botón flotante WhatsApp — posición inline (funciona sin rebuild de Tailwind).
          Mensaje precargado contextual (?text= urlencoded) por idioma: ficha de tour → nombre + URL; resto → genérico + URL.
          Tamaño/posición vía variables CSS (--wa-*) que cro-fixes.css ajusta en móvil (48px, sobre las barras fijas). --}}
-    @unless (($minimalChrome ?? false) || request()->is('pagar/*'))
+    @unless (($minimalChrome ?? false) || request()->is('pagar/*') || ($trackingPage ?? false))
     @php
         $waNumber = \App\Models\Setting::get('whatsapp') ?: '51925886725';
         $waTourName = (isset($tour) && is_object($tour)) ? trim((string) ($tour->title ?? '')) : '';

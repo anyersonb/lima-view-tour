@@ -204,6 +204,10 @@ class SitemapController extends Controller
             $lines[] = 'Disallow: /buscar';
             $lines[] = 'Disallow: /es/buscar';
             $lines[] = 'Disallow: /en/buscar';
+            // Seguimiento de la compra (URL con token personal)
+            $lines[] = 'Disallow: /es/mi-reserva/';
+            $lines[] = 'Disallow: /en/mi-reserva/';
+            $lines[] = 'Disallow: /pt/mi-reserva/';
             $lines[] = '';
             $lines[] = 'User-agent: AhrefsBot';
             $lines[] = 'Crawl-delay: 10';

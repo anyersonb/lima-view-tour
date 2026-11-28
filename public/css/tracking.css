@@ -1,0 +1,55 @@
+/* ==========================================================================
+   SEGUIMIENTO DE LA COMPRA (27-nov-2026). CSS plano (sin Vite). Prefijo .tk-
+   Complementa checkout-final.css (.cf-*). Versión funcional: maquetación pulirá.
+   ========================================================================== */
+.tk-wrap { max-width: 720px; margin: 0 auto; }
+.tk-muted { color: var(--muted, #687b6e); }
+.tk-small { font-size: 12px; line-height: 1.5; }
+.tk-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; font-size: 13px; margin-bottom: 10px; }
+.tk-h3 { font-size: 14px; font-weight: 800; margin: 18px 0 8px; color: var(--forest, #103d32); }
+.tk-alert { border-radius: 14px; padding: 12px 14px; font-size: 13px; margin: 0 0 12px; border: 1px solid; }
+.tk-alert--ok { background: #edf5ee; border-color: #cfe2d3; color: #17634c; }
+.tk-alert--err { background: #fcece6; border-color: #efc7b9; color: #a74435; }
+.tk-error { font-size: 11px; color: #a74435; margin: 4px 0 0; }
+
+.tk-now { display: flex; flex-direction: column; gap: 2px; background: #faf1df; border: 1px solid #ecdcb7; border-radius: 14px; padding: 12px 14px; font-size: 13px; color: #6a4a12; }
+.tk-now--completed, .tk-now--ready { background: #edf5ee; border-color: #cfe2d3; color: #17634c; }
+.tk-now--cancelled { background: #fcece6; border-color: #efc7b9; color: #a74435; }
+.tk-note { margin-top: 10px; border-left: 3px solid #b68e50; padding: 6px 12px; font-size: 13px; }
+.tk-note p { margin: 4px 0 0; white-space: pre-line; }
+
+.tk-timeline { list-style: none; margin: 0; padding: 0; }
+.tk-step { display: flex; gap: 12px; position: relative; padding: 0 0 16px; }
+.tk-step:last-child { padding-bottom: 0; }
+.tk-step::before { content: ''; position: absolute; left: 8px; top: 18px; bottom: -2px; width: 2px; background: #ded9cf; }
+.tk-step:last-child::before { display: none; }
+.tk-dot { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; border: 2px solid #ded9cf; background: #fff; margin-top: 1px; }
+.tk-step--done .tk-dot { background: #17634c; border-color: #17634c; }
+.tk-step--done::before { background: #17634c; }
+.tk-step--current .tk-dot { border-color: #b68e50; box-shadow: 0 0 0 4px #b68e5026; }
+.tk-step--cancel .tk-dot { background: #a74435; border-color: #a74435; }
+.tk-step strong { display: block; font-size: 13px; }
+.tk-state { display: block; font-size: 11px; color: var(--muted, #687b6e); }
+.tk-step small { display: block; font-size: 11px; line-height: 1.45; color: var(--muted, #687b6e); margin-top: 2px; }
+.tk-step--waiting strong { color: #8a9a8e; }
+
+.tk-dl { margin: 0; font-size: 13px; }
+.tk-dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #ece6dc; }
+.tk-dl dt { color: var(--muted, #687b6e); flex: 0 0 38%; }
+.tk-dl dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.tk-chip { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 99px; background: #e8f2e9; color: #17634c; font-size: 10px; font-weight: 800; }
+
+.tk-form { margin-top: 14px; padding-top: 4px; border-top: 1px solid #ece6dc; }
+.tk-form .cf-field { margin-bottom: 10px; }
+.tk-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 18px; border-radius: 14px; border: 0; background: #17634c; color: #fff !important; font-weight: 800; font-size: 13px; text-decoration: none; cursor: pointer; margin-top: 10px; }
+.tk-btn--wa { background: #1f8f4f; }
+.tk-btn--ghost { background: #fffdf9; color: #17634c !important; border: 1px solid #c7d8cb; }
+.tk-btnrow { display: flex; flex-wrap: wrap; gap: 10px; }
+.tk-link { display: inline-block; margin-top: 12px; font-size: 13px; font-weight: 700; color: #17634c; text-decoration: underline; }
+
+@media print {
+    header, footer, nav, .tk-actions, .tk-form, .tk-link, [data-tk-print], .cf-site ~ *, .lvt-wa-float, [class*="whatsapp"] { display: none !important; }
+    .tk-page, .cf-page { background: #fff !important; }
+    .cf-panel { box-shadow: none; break-inside: avoid; border-color: #bbb; }
+    .tk-wrap { max-width: none; }
+}
