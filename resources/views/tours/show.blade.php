@@ -270,6 +270,8 @@
         }
         return implode(' ', $out);
     })($tour->title);
+    // Nombre corto del tour para la ventana de extras (card_title del admin; si no hay, el título normal).
+    $extrasTourName = trim((string) $tour->cardTitle($locale)) ?: $titleDisplay;
 @endphp
 {{-- Meta título/descripción: panel Filament (SEO por idioma) con fallback al
      título/descripción autogenerados como antes. Nunca queda vacío. --}}
@@ -1081,15 +1083,11 @@
     $nPhotos = count($galleryUrls);
     $galleryMods = $nPhotos <= 1 ? ' gallery--solo' : ($nPhotos === 2 ? ' gallery--duo' : '');
 
-    // Enlace de WhatsApp dentro de un párrafo del admin ("consúltanos por WhatsApp"): se escapa todo y solo se enlaza esa frase.
-    $linkWa = function (string $text, ?string $url) {
-        $esc = e($text);
-        if ($url) {
-            $re = '/((?:cons[uú]ltanos|consulta|escr[ií]benos|ask us|contact us|message us|consulte-nos|fale conosco|escreva)[^.,;]{0,24}?WhatsApp)/iu';
-            $esc = preg_replace($re, '<a href="' . e($url) . '" target="_blank" rel="noopener noreferrer">$1</a>', $esc, 1);
-        }
-        return nl2br($esc);
-    };
+    // Texto enriquecido SEGURO del admin: se escapa todo y solo se aplican **negritas** y el enlace de WhatsApp (App\Support\RichText).
+    $rich   = fn (?string $text, bool $wa = true) => \App\Support\RichText::html($text, $waUrl ?? null, $wa);
+    $linkWa = fn (string $text, ?string $url) => \App\Support\RichText::html($text, $url);
+    // Subtítulo de "Más experiencias": texto propio del idioma (Ajustes) o el estándar de la traducción.
+    $relSubtitle = trim((string) \App\Models\Setting::get('related_tours_subtitle_' . $locale)) ?: __('ficha_final.related.subtitle');
     $starLabel = fn (int $n) => $n === 1 ? __('ficha_final.reviews.star_1') : __('ficha_final.reviews.stars_n', ['n' => $n]);
     $reviewCountLabel = $reviewsCount === 1 ? __('ficha_final.rating_link') : __('ficha_final.rating_link_plural');
 @endphp
@@ -1160,11 +1158,11 @@
             @if ($summaryLead !== '' || $summaryFull !== '')
             <section class="summary" aria-labelledby="why">
                 <h2 id="why">{{ __('ficha.why_title') }}</h2>
-                @if ($summaryLead !== '')<p>{{ $summaryLead }}</p>@endif
+                @if ($summaryLead !== '')<p>{!! $rich($summaryLead) !!}</p>@endif
                 @if ($summaryFull !== '')
                 <details class="summary-more">
                     <summary>{{ __('ficha.read_full') }}</summary>
-                    <div>{!! nl2br(e($summaryFull)) !!}</div>
+                    <div>{!! $rich($summaryFull) !!}</div>
                 </details>
                 @endif
                 @if (count($stops) > 0 || count($faqs) > 0)
@@ -1243,7 +1241,7 @@
 
                     <dialog id="extrasDialog" x-ref="dlg" aria-labelledby="extrasTitle" @click="if ($event.target === $refs.dlg) closeDlg()">
                         <form id="extrasForm" @submit.prevent="save()" novalidate>
-                            <header class="extras-header"><h2 id="extrasTitle">{{ __('ficha_final.extras.title', ['tour' => $titleDisplay]) }}</h2><button type="button" id="closeExtras" @click="closeDlg()" aria-label="{{ __('ficha_final.extras.close') }}">×</button></header>
+                            <header class="extras-header"><h2 id="extrasTitle">{{ __('ficha_final.extras.title', ['tour' => $extrasTourName]) }}</h2><button type="button" id="closeExtras" @click="closeDlg()" aria-label="{{ __('ficha_final.extras.close') }}">×</button></header>
                             <div class="extras-options">
                                 @foreach ($extrasCat as $ei => $ex)
                                 <label class="extra-option">
@@ -1317,7 +1315,7 @@
                         <h3>@if (! empty($st['time']))<span class="stop-time">{{ $st['time'] }}</span> @endif{{ $st['title'] }}</h3>
                         @if ($typeText !== '')<span class="stop-type" data-tone="{{ $tone ?: 'other' }}">{{ $typeText }}</span>@endif
                         @if (! empty($st['short']) || ! empty($st['detail']))
-                        <p>{{ $st['short'] }}@if (! empty($st['detail']))<span id="{{ $sid }}" class="stop-detail" hidden> {{ $st['detail'] }}</span>@endif</p>
+                        <p>{!! $rich($st['short'], false) !!}@if (! empty($st['detail']))<span id="{{ $sid }}" class="stop-detail" hidden> {!! $rich($st['detail']) !!}</span>@endif</p>
                         @endif
                         @if (! empty($st['detail']))
                         <button type="button" class="stop-reading" aria-expanded="false" aria-controls="{{ $sid }}"><span class="stop-reading-text">{{ __('ficha_final.itinerary.read_more') }}</span><span class="stop-reading-label">{{ __('ficha_final.itinerary.read_about', ['stop' => $st['title']]) }}</span></button>
@@ -1353,7 +1351,7 @@
                 @endif
             </div>
             @endif
-            @if ($showNotes)<div class="notes">{!! nl2br(e($f['notes'])) !!}</div>@endif
+            @if ($showNotes)<div class="notes">{!! $rich($f['notes']) !!}</div>@endif
             @if (count($recs) > 0)
             <details class="recs">
                 <summary>{{ __('ficha_final.includes.recommendations') }}</summary>
@@ -1497,7 +1495,7 @@
         <section class="section faq" id="preguntas" aria-labelledby="fi-faq">
             <h2 id="fi-faq">{{ __('ficha_final.faq.title') }}</h2>
             @foreach ($faqs as $fq)
-            <details data-ga-faq="ficha"><summary>{{ $fq['question'] }}</summary><p>{!! nl2br(e($fq['answer'])) !!}</p></details>
+            <details data-ga-faq="ficha"><summary>{{ $fq['question'] }}</summary><p>{!! $rich($fq['answer']) !!}</p>@if (! empty($fq['image']))<figure class="meeting-photo"><img src="{{ $fq['image'] }}" width="960" height="640" loading="lazy" decoding="async" alt="{{ $fq['image_alt'] ?? '' }}">@if (! empty($fq['image_credit']))<figcaption>{{ $fq['image_credit'] }}</figcaption>@endif</figure>@endif</details>
             @endforeach
             @if ($waUrl)
             <div class="wa-help"><span>{{ __('ficha_final.faq.more') }}</span><a class="text-toggle" href="{{ $waUrl }}" target="_blank" rel="noopener noreferrer">{{ __('ficha_final.faq.wa') }}</a></div>
@@ -1509,6 +1507,7 @@
     @if ($relatedTours->isNotEmpty())
     <section class="section" id="cruzada" aria-labelledby="fi-rel">
         <h2 id="fi-rel">{{ __('ficha_final.related.title', ['region' => $regionName ?: 'Lima']) }}</h2>
+        <p class="section-sub">{{ $relSubtitle }}</p>
         <div class="related-grid">
             @foreach ($relatedTours as $rel)
                 @php

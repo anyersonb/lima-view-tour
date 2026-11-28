@@ -277,7 +277,7 @@ class TourResource extends Resource
                             ->schema([
                                 Forms\Components\TextInput::make('title_es')->required()->maxLength(255)->label('Título'),
                                 Forms\Components\TextInput::make('subtitle_es')->maxLength(255)->label('Subtítulo'),
-                                Forms\Components\Textarea::make('description_es')->rows(6)->label('Descripción'),
+                                Forms\Components\Textarea::make('description_es')->rows(6)->label('Descripción')->helperText('Escribe **así** para poner una frase en negrita.'),
                                 Forms\Components\Repeater::make('itinerary_es')->label('Itinerario')->schema([
                                     Forms\Components\TextInput::make('time')->label('Hora'),
                                     Forms\Components\TextInput::make('title')->label('Título'),
@@ -290,7 +290,8 @@ class TourResource extends Resource
                                 Forms\Components\Textarea::make('notes_es')->rows(3)->label('Notas importantes'),
                                 Forms\Components\Repeater::make('faqs_es')->label('Preguntas frecuentes')->schema([
                                     Forms\Components\TextInput::make('question')->label('Pregunta')->required(),
-                                    Forms\Components\Textarea::make('answer')->label('Respuesta')->rows(3)->required(),
+                                    Forms\Components\Textarea::make('answer')->label('Respuesta')->rows(3)->required()->helperText('Escribe **así** para poner en negrita.'),
+                                    ...self::faqImageFields(),
                                 ])->collapsible()->reorderable()->defaultItems(0)
                                     ->itemLabel(fn (array $state): ?string => $state['question'] ?? null)
                                     ->helperText('Se muestran como acordeón en la página del tour. Déjalo vacío si el tour no lleva FAQs.'),
@@ -344,6 +345,7 @@ class TourResource extends Resource
                                 Forms\Components\Repeater::make('faqs_en')->label('Frequently asked questions')->schema([
                                     Forms\Components\TextInput::make('question')->label('Question')->required(),
                                     Forms\Components\Textarea::make('answer')->label('Answer')->rows(3)->required(),
+                                    ...self::faqImageFields(),
                                 ])->collapsible()->reorderable()->defaultItems(0)
                                     ->itemLabel(fn (array $state): ?string => $state['question'] ?? null)
                                     ->helperText('Shown as an accordion on the tour page. Falls back to Spanish if empty.'),
@@ -392,6 +394,7 @@ class TourResource extends Resource
                                 Forms\Components\Repeater::make('faqs_pt')->label('Perguntas frequentes')->schema([
                                     Forms\Components\TextInput::make('question')->label('Pergunta')->required(),
                                     Forms\Components\Textarea::make('answer')->label('Resposta')->rows(3)->required(),
+                                    ...self::faqImageFields(),
                                 ])->collapsible()->reorderable()->defaultItems(0)
                                     ->itemLabel(fn (array $state): ?string => $state['question'] ?? null)
                                     ->helperText('Exibido como acordeão na página do tour. Se vazio, usa o espanhol.'),
@@ -504,6 +507,41 @@ class TourResource extends Resource
             ]);
     }
 
+    /** Foto opcional de una pregunta frecuente (por ejemplo, el punto de encuentro) con su crédito. Solo JPG, PNG o WebP. */
+    protected static function faqImageFields(): array
+    {
+        return [
+            Forms\Components\FileUpload::make('image')
+                ->label('Foto de la respuesta (opcional)')
+                ->image()
+                ->disk('public')
+                ->directory('tours/faq')
+                ->maxSize(4096)
+                ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                ->rules([fn (): \Closure => function (string $attribute, $value, \Closure $fail): void {
+                    if (is_object($value) && method_exists($value, 'getClientOriginalExtension')) {
+                        $ext = strtolower($value->getClientOriginalExtension());
+                        if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                            $fail("Extensión de archivo no permitida ({$ext}). Solo se aceptan: jpg, jpeg, png, webp.");
+                        }
+                    }
+                }])
+                ->saveUploadedFileUsing(ImageOptimizer::saver('tours/faq', 960))
+                ->fetchFileInformation(false)
+                ->helperText('Se optimiza a WebP. Si la foto tiene licencia (por ejemplo Creative Commons), escribe el crédito abajo: es obligatorio mostrarlo.')
+                ->columnSpanFull(),
+            Forms\Components\TextInput::make('image_credit')
+                ->label('Crédito de la foto')
+                ->maxLength(160)
+                ->placeholder('Foto de Nombre Apellido · CC BY 2.0')
+                ->columnSpanFull(),
+            Forms\Components\TextInput::make('image_alt')
+                ->label('Descripción de la foto (para lectores de pantalla)')
+                ->maxLength(160)
+                ->columnSpanFull(),
+        ];
+    }
+
     /** Campos extra de cada parada del itinerario (se guardan dentro del mismo JSON del itinerario). */
     protected static function itineraryFichaFields(): array
     {
@@ -527,6 +565,7 @@ class TourResource extends Resource
                 ->helperText('Si lo escribes, reemplaza al texto estándar del tipo elegido.'),
             Forms\Components\Textarea::make('detail')
                 ->label('Texto largo ("Leer más")')
+                ->hint('Escribe **así** para poner en negrita')
                 ->rows(3)
                 ->maxLength(1500)
                 ->columnSpanFull()
@@ -587,10 +626,12 @@ class TourResource extends Resource
 
         $pickup = [];
         foreach ($langs as $l => $n) {
+            $pickup[] = Forms\Components\TextInput::make("pickup_zone_name_{$l}")->label("Nombre de la zona ({$n})")->maxLength(120)
+                ->helperText($l === 'es' ? 'Es el título en negrita con el que empieza el primer párrafo. Ejemplo: Miraflores y San Isidro. Si lo dejas vacío se toma la primera frase corta (hasta 40 letras) de "Zona incluida".' : null);
             $pickup[] = Forms\Components\Textarea::make("pickup_zone_included_{$l}")->label("Zona incluida ({$n})")->rows(3)
-                ->helperText($l === 'es' ? 'Ejemplo: El recojo y retorno están incluidos para hoteles en Miraflores y San Isidro. Si te alojas en Barranco, consúltanos por WhatsApp.' : null);
+                ->helperText($l === 'es' ? 'Ejemplo: El recojo y retorno están incluidos para hoteles en Miraflores y San Isidro. Si te alojas en Barranco, consúltanos por WhatsApp. (Escribe **así** para poner en negrita.)' : null);
             $pickup[] = Forms\Components\Textarea::make("pickup_zone_outside_{$l}")->label("Fuera de la zona ({$n})")->rows(3)
-                ->helperText($l === 'es' ? 'Ejemplo: Si tu alojamiento queda fuera de la zona, te recogemos en el Parque del Amor, debajo de El Beso.' : null);
+                ->helperText($l === 'es' ? 'Ejemplo: Si tu alojamiento queda fuera de la zona, te recogemos en el Parque del Amor, debajo de **El Beso**. (Escribe **así** para poner en negrita.)' : null);
             $pickup[] = Forms\Components\Textarea::make("pickup_confirmation_{$l}")->label("Confirmación de recojo ({$n})")->rows(3)
                 ->helperText($l === 'es' ? 'Ejemplo: Te confirmaremos por WhatsApp la hora exacta de recojo el día anterior.' : null);
             $pickup[] = Forms\Components\TextInput::make("pickup_maps_label_{$l}")->label("Texto del enlace a Google Maps ({$n})")->maxLength(120)

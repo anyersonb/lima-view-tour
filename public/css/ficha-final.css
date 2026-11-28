@@ -646,3 +646,38 @@ body:has(.fx){background:#f7f2e9}
 .fx .ref-heading em{font-weight:600}
 .fx .rating-strip,.fx .ref-score a{position:relative}
 .fx .rating-strip::before,.fx .ref-score a::before{content:'';position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
+
+/* ===== Loop 1 ojo (28-nov-2026): texto enriquecido, enlaces subrayados, relacionados, extras, reseñas, flotante ===== */
+/* Enlaces de texto subrayados como el diseño (el CSS global del sitio quita el subrayado de los <a>). */
+.fx .jump-links a,
+.fx .summary p a,
+.fx .summary-more a,
+.fx #recojo p a,
+.fx .faq p a,
+.fx .notes a,
+.fx .stop p a,
+.fx .cancel-note a,
+.fx .booking-foot a,
+.fx .related-card div>a:not(.stop-reading){text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1px}
+.fx .jump-links a:hover,.fx .cancel-note a:hover,.fx .related-card div>a:hover{text-decoration-thickness:2px}
+
+/* Relacionados: subtítulo y "Ver experiencia →" alineado al pie de todas las tarjetas. */
+.fx #cruzada .section-sub{margin:0 0 15px}
+.fx #cruzada .related-card>div{display:flex;flex-direction:column;flex:1 1 auto}
+.fx #cruzada .related-card>div>a{margin-top:auto;padding-top:6px;align-self:flex-start}
+
+/* Foto de una respuesta de FAQ (punto de encuentro) con su crédito. */
+.fx .faq .meeting-photo img{aspect-ratio:3/2;object-fit:cover;max-width:100%;height:auto}
+.fx .faq .meeting-photo{margin:4px 28px 14px 0}
+
+/* Ventana de extras: casillas como el diseño (20px, esquina 4px, verde). */
+.fx .extra-option input[type=checkbox]{appearance:none;-webkit-appearance:none;width:20px;height:20px;min-width:20px;border:2px solid #15533f;border-radius:4px;background:#fff;accent-color:#15533f;margin:0;display:inline-grid;place-content:center;cursor:pointer}
+.fx .extra-option input[type=checkbox]:checked{background-color:#15533f}
+.fx .extra-option input[type=checkbox]:checked::after{content:'';width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+
+/* Reseñas: la etiqueta "5 estrellas" no puede tocar la barra. */
+@media(min-width:600px){.fx .ref-bars>div{grid-template-columns:92px minmax(0,1fr) 40px;gap:10px}}
+
+/* WhatsApp flotante: el diseño de la ficha no lo lleva en escritorio y se pegaba a la tarjeta de reserva.
+   !important porque el botón fija display en línea (style="...display:flex"). La ficha mantiene sus propios enlaces a WhatsApp. */
+@media(min-width:901px){body:has(.fx) .lvt-wa{display:none!important}}

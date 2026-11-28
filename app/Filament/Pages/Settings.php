@@ -163,6 +163,10 @@ class Settings extends Page implements HasForms
                         TextInput::make('site_tagline_en')->label('Tagline (EN)'),
                         Textarea::make('site_description_es')->rows(2)->label('Descripción (ES)'),
                         Textarea::make('site_description_en')->rows(2)->label('Descripción (EN)'),
+                        TextInput::make('related_tours_subtitle_es')->label('Ficha del tour: subtítulo de "Más experiencias" (ES)')->maxLength(200)
+                            ->helperText('Frase corta bajo el título "Más experiencias desde ..." al final de cada ficha. Vacío = se usa el texto estándar.'),
+                        TextInput::make('related_tours_subtitle_en')->label('Ficha del tour: subtítulo de "Más experiencias" (EN)')->maxLength(200),
+                        TextInput::make('related_tours_subtitle_pt')->label('Ficha del tour: subtítulo de "Más experiencias" (PT)')->maxLength(200),
                     ]),
                     Tabs\Tab::make('Contacto')->icon('heroicon-o-phone')->schema([
                         TextInput::make('contact_email')->email(),

@@ -51,7 +51,13 @@ final class TourFichaData
             'excludes' => self::cleanList($tour->localized('excludes', $locale)),
             'recommendations' => self::lines($tour->localized('recommendations', $locale)),
             'notes' => $notes,
-            'faqs' => array_map(fn ($f) => ['question' => (string) $f['question'], 'answer' => (string) $f['answer']], $faqs),
+            'faqs' => array_map(fn ($f) => [
+                'question' => (string) $f['question'],
+                'answer' => (string) $f['answer'],
+                'image' => ! empty($f['image']) && is_string($f['image']) ? ImagePath::url($f['image']) : null,
+                'image_credit' => trim((string) ($f['image_credit'] ?? '')) ?: null,
+                'image_alt' => trim((string) ($f['image_alt'] ?? '')) ?: null,
+            ], $faqs),
             'reviews' => self::reviews($tour, $locale, $tourReviews),
             'whatsapp_url' => $waUrl,
             'whatsapp_text' => $waText,
@@ -247,7 +253,8 @@ final class TourFichaData
         $paragraphs = [];
         if ($structured) {
             if ($zoneIn !== '') {
-                $paragraphs[] = ['key' => 'zone_included', 'heading' => __('ficha_final.pickup.zone_included', [], $locale), 'text' => $zoneIn];
+                [$zoneHeading, $zoneText] = self::zoneHeading($tour, $locale, $zoneIn);
+                $paragraphs[] = ['key' => 'zone_included', 'heading' => $zoneHeading, 'text' => $zoneText];
             }
             if ($zoneOut !== '') {
                 $paragraphs[] = ['key' => 'zone_outside', 'heading' => __('ficha_final.pickup.zone_outside', [], $locale), 'text' => $zoneOut];
@@ -283,6 +290,31 @@ final class TourFichaData
             'whatsapp_url' => $waUrl,
             'zones' => self::pickupZones(),
         ];
+    }
+
+    /**
+     * Encabezado en negrita del primer párrafo de recojo: el nombre de la zona ("Miraflores y San Isidro").
+     * 1) campo administrable pickup_zone_name_{locale}; 2) primera frase corta (<= 40 caracteres, termina en punto)
+     * del texto de "Zona incluida"; 3) etiqueta genérica como último recurso. Devuelve [encabezado sin punto final, texto restante].
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function zoneHeading(Tour $tour, string $locale, string $text): array
+    {
+        $name = trim((string) $tour->localized('pickup_zone_name', $locale));
+        if ($name !== '') {
+            $name = rtrim($name, ". ");
+            // Si el texto ya abre con ese mismo nombre, se quita para no repetirlo.
+            $rest = preg_replace('/^'.preg_quote($name, '/').'[.]?\s*/iu', '', $text) ?? $text;
+
+            return [$name, trim($rest) !== '' ? trim($rest) : $text];
+        }
+
+        if (preg_match('/^(.{3,40}?)[.]\s+(.+)$/us', $text, $m) && ! str_contains($m[1], '.')) {
+            return [trim($m[1]), trim($m[2])];
+        }
+
+        return [(string) __('ficha_final.pickup.zone_included', [], $locale), $text];
     }
 
     private static function departureTimesText(Tour $tour, string $locale): ?string

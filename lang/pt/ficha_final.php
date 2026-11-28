@@ -122,6 +122,7 @@ return [
     ],
     'related' => [
         'title' => 'Mais experiências em :region',
+        'subtitle' => 'Escolha outra experiência para completar a sua viagem.',
         'view' => 'Ver experiência →',
     ],
     'sticky' => [
