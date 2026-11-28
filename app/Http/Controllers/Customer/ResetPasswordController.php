@@ -14,7 +14,7 @@ use Illuminate\View\View;
 
 class ResetPasswordController extends Controller
 {
-    public function showForm(Request $request, string $token): View
+    public function showForm(Request $request, string $locale, string $token): View
     {
         return view('customer.reset-password', [
             'token' => $token,
