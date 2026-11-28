@@ -45,6 +45,18 @@ class Booking extends Model
     }
 
     /**
+     * Mensaje visible al turista en su página de seguimiento. Sin HTML venga de donde venga
+     * (formulario de edición del panel, acción "Recojo y horario confirmados", tinker...):
+     * pentest 28-nov-2026 F9 — el formulario de edición lo guardaba tal cual. La salida ya
+     * se escapa (Blade/correo/Filament); esto es defensa en profundidad.
+     */
+    public function setPublicNoteAttribute(?string $value): void
+    {
+        $note = $value === null ? '' : trim(strip_tags($value));
+        $this->attributes['public_note'] = $note !== '' ? mb_substr($note, 0, 1000) : null;
+    }
+
+    /**
      * Readable language of the tour ("Español", "English", "Português") or null.
      * Reads through getAttributes() so it is safe while bookings.tour_language
      * has not been migrated yet.
