@@ -54,6 +54,8 @@
         </p>
     </td></tr>
 
+    @include('emails.partials.tracking-button', ['trackingUrl' => $trackingUrl ?? null, 'locale' => $locale])
+
     <tr><td style="background:#073b3d;color:#fff;padding:18px;text-align:center;font-size:13px;">
         <a href="{{ url('/') }}" style="color:#fff;text-decoration:none;">limaviewtours.com</a>
         <span style="color:#dca03a;margin:0 10px;">|</span>{{ $contactEmail }}

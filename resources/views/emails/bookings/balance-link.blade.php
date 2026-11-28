@@ -87,6 +87,8 @@
         </table>
     </td></tr>
 
+    @include('emails.partials.tracking-button', ['trackingUrl' => $trackingUrl ?? null, 'locale' => $locale])
+
     <tr><td style="padding:18px 28px 24px;">
         <a href="{{ $waUrl }}" style="display:block;text-align:center;background:#dd8523;color:#fff;text-decoration:none;border-radius:999px;padding:14px;font-weight:bold;font-size:14px;">{{ $L('Consultar por WhatsApp', 'Ask on WhatsApp', 'Perguntar pelo WhatsApp') }}</a>
     </td></tr>

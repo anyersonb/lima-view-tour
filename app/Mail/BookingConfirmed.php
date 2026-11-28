@@ -39,11 +39,15 @@ class BookingConfirmed extends Mailable
 
     public function content(): Content
     {
+        $first = $this->bookings->first();
+        $mailLocale = $first?->locale ?? app()->getLocale();
+
         return new Content(
             view: 'emails.bookings.confirmed',
             with: [
                 'bookings' => $this->bookings,
                 'locale'   => $this->bookings->first()?->locale ?? app()->getLocale(),
+                'trackingUrl' => $first ? \App\Support\BookingTracking::url($first, $mailLocale) : null,
             ]
         );
     }

@@ -36,6 +36,7 @@ class BookingBalancePaid extends Mailable
             with: [
                 'booking' => $this->booking,
                 'locale' => $this->booking->locale ?? app()->getLocale(),
+                'trackingUrl' => \App\Support\BookingTracking::url($this->booking, $this->booking->locale),
             ]
         );
     }

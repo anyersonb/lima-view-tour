@@ -99,6 +99,14 @@
                 </div>
             @endif
 
+            @if (! empty($trackingUrl))
+                {{-- Seguimiento permanente de la compra (27-nov-2026): sobrevive a la sesión y al cambio de dispositivo. --}}
+                <div class="co-actions">
+                    <a href="{{ $trackingUrl }}" class="co-btn" data-tracking-link>{{ __('tracking.thanks_button') }}</a>
+                    <button type="button" class="co-btn co-btn--ghost" data-tk-copy="{{ $trackingUrl }}" data-tk-copied="{{ __('tracking.thanks_copied') }}">{{ __('tracking.thanks_copy') }}</button>
+                </div>
+            @endif
+
             <div class="co-actions">
                 <a href="{{ route('tours.index', ['locale' => $locale]) }}" class="co-btn">{{ __('checkout_ui.thanks_back_tours') }}</a>
                 <a href="{{ route('home', ['locale' => $locale]) }}" class="co-btn co-btn--ghost">{{ __('checkout_ui.thanks_back_home') }}</a>
@@ -106,6 +114,10 @@
         </div>
     </div>
 </div>
+
+@push('scripts')
+<script src="{{ asset('js/tracking.js') }}?v=20261127a" defer></script>
+@endpush
 
 @if ($conversionPayload)
 @push('scripts')

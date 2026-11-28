@@ -1024,8 +1024,13 @@ class CheckoutController extends Controller
         // el evento de conversión sí es de un solo disparo (conversion_pending).
         $payment = $request->session()->get('last_payment');
 
+        // Enlace de seguimiento permanente de la compra (la sesión caduca; el token no).
+        $firstModel = $models->first();
+        $trackingUrl = $firstModel ? \App\Support\BookingTracking::url($firstModel, app()->getLocale()) : null;
+
         return view('checkout.thanks', [
             'bookings' => $bookings,
+            'trackingUrl' => $trackingUrl,
             'payment' => $payment,
             'conversionPayload' => $conversionPending ? $this->buildConversionPayload($bookings, $payment) : null,
         ]);

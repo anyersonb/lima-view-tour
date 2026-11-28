@@ -189,6 +189,9 @@
     </td></tr>
 @endif
 
+    {{-- Seguimiento de la compra: UN enlace aunque haya varias reservas --}}
+    @include('emails.partials.tracking-button', ['trackingUrl' => $trackingUrl ?? null, 'locale' => $locale])
+
     {{-- Botones --}}
     <tr><td style="padding:18px 28px 24px;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">

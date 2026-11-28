@@ -53,6 +53,7 @@ class BookingBalanceLink extends Mailable
                 'link' => $this->link,
                 'isReminder' => $this->isReminder,
                 'locale' => $this->booking->locale ?? app()->getLocale(),
+                'trackingUrl' => \App\Support\BookingTracking::url($this->booking, $this->booking->locale),
             ]
         );
     }
