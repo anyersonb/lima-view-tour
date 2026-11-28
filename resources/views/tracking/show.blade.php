@@ -35,7 +35,7 @@
 
 @push('head')
 <link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261125b">
-<link rel="stylesheet" href="{{ asset('css/tracking.css') }}?v=20261128c">
+<link rel="stylesheet" href="{{ asset('css/tracking.css') }}?v=20261128d">
 @endpush
 
 @section('content')

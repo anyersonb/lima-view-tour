@@ -157,11 +157,12 @@
     @page { margin: 14mm; }
     header, footer, nav, .tk-actions, .tk-form, .tk-link, .tk-btn, [data-tk-print], .lvt-wa-float, [class*="whatsapp"], [class*="cookie"] { display: none !important; } /* ocultar chrome del sitio al imprimir */
     body, .tk-page, .cf-page { background: #fff !important; color: #000 !important; }
-    .tk-page .cf-checkout { padding: 0; }
+    .tk-page .cf-checkout { padding: 0; background: #fff !important; } /* quita la banda verde (gradiente) del encabezado al imprimir */
     .tk-page .cf-headline { color: #000 !important; font-size: 24px; margin: 0 0 4px; }
     .tk-page .cf-lead { color: #333 !important; font-size: 12px; margin-bottom: 10px; }
     .cf-panel { box-shadow: none; break-inside: avoid; border: 1px solid #999; border-radius: 8px; background: #fff; padding: 12px; margin-bottom: 10px; }
-    .tk-booking { break-inside: avoid; page-break-inside: avoid; }
+    .cf-panel.tk-booking, .tk-booking { break-inside: auto; page-break-inside: auto; } /* fichas largas se pueden partir: evita media página vacía */
+    .tk-timeline, .tk-facts, .tk-dl, .tk-now { break-inside: avoid; }
     .tk-wrap { max-width: none; }
     .tk-now, .tk-pill, .tk-fact, .tk-refs li, .tk-note { background: #fff !important; border-color: #999 !important; color: #000 !important; }
     .tk-now span, .tk-fact dd, .tk-step strong { color: #000 !important; }
