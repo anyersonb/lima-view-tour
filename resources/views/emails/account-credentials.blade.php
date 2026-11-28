@@ -21,7 +21,7 @@
 
 {{-- Preheader hidden text --}}
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">
-    {{ $L('Tus credenciales de acceso a Lima View Tours', 'Your Lima View Tours login credentials', 'Suas credenciais de acesso à Lima View Tours') }}
+    {{ $L('Crea tu contraseña y sigue tu reserva', 'Create your password and track your booking', 'Crie sua senha e acompanhe sua reserva') }}
 </div>
 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#e9edf1;padding:22px 10px;">
@@ -51,65 +51,30 @@
         </p>
     </td></tr>
 
-    {{-- Credentials box --}}
+    {{-- Datos de acceso: usuario + enlace para crear la contraseña (sin contraseña en claro) --}}
     <tr><td style="padding:16px 28px 0;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
                style="background:#0b4b4d;border-radius:16px;overflow:hidden;">
             <tr><td style="padding:18px 20px;">
                 <div style="font-size:12px;font-weight:bold;letter-spacing:.6px;color:#9dd8d8;text-transform:uppercase;margin-bottom:14px;">
-                    {{ $L('Tus datos de acceso', 'Your login details', 'Seus dados de acesso') }}
+                    {{ $L('Tu usuario', 'Your username', 'Seu usuário') }}
                 </div>
-
-                {{-- Username --}}
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:10px;">
-                    <tr>
-                        <td style="font-size:13px;color:#9dd8d8;padding-bottom:3px;">
-                            {{ $L('Usuario', 'Username', 'Usuário') }}
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="background:#07373a;border-radius:10px;padding:12px 14px;font-family:'Courier New',Courier,monospace;font-size:15px;color:#f2f8f8;letter-spacing:.3px;word-break:break-all;">
-                            {{ $customer->email }}
-                        </td>
-                    </tr>
-                </table>
-
-                {{-- Password --}}
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-                    <tr>
-                        <td style="font-size:13px;color:#9dd8d8;padding-bottom:3px;">
-                            {{ $L('Contraseña temporal', 'Temporary password', 'Senha temporária') }}
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="background:#07373a;border-radius:10px;padding:12px 14px;font-family:'Courier New',Courier,monospace;font-size:18px;color:#f2b95c;font-weight:bold;letter-spacing:2px;">
-                            {{ $password }}
-                        </td>
-                    </tr>
-                </table>
+                <div style="background:#07373a;border-radius:10px;padding:12px 14px;font-family:'Courier New',Courier,monospace;font-size:15px;color:#f2f8f8;letter-spacing:.3px;word-break:break-all;">
+                    {{ $customer->email }}
+                </div>
+                <p style="margin:14px 0 0;font-size:13px;color:#cfe9e9;line-height:1.55;">
+                    {{ __('tracking.account_set_password_text', [], $locale) }}
+                </p>
             </td></tr>
         </table>
     </td></tr>
 
-    {{-- Security notice --}}
     <tr><td style="padding:16px 28px 0;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-               style="background:#fff8ec;border:1px solid #f0d9a8;border-radius:14px;">
-            <tr>
-                <td width="40" style="padding:16px 0 16px 16px;vertical-align:top;font-size:22px;">&#128274;</td>
-                <td style="padding:16px 16px 16px 10px;font-size:13px;color:#7a4e0c;line-height:1.55;">
-                    <strong style="color:#5a3700;display:block;margin-bottom:3px;">
-                        {{ $L('Nota de seguridad', 'Security note', 'Nota de segurança') }}
-                    </strong>
-                    {{ $L(
-                        'Por tu seguridad, cambia esta contraseña la primera vez que ingreses a tu cuenta.',
-                        'For your security, please change this password the first time you log in.',
-                        'Por sua segurança, altere esta senha na primeira vez que acessar sua conta.'
-                    ) }}
-                </td>
-            </tr>
-        </table>
+        <a href="{{ $setPasswordUrl }}" style="display:block;text-align:center;background:#dd8523;color:#fff;text-decoration:none;border-radius:999px;padding:15px;font-weight:bold;font-size:15px;">{{ __('tracking.account_set_password', [], $locale) }}</a>
+        <p style="margin:10px 0 0;text-align:center;font-size:12px;color:#8a9ea5;line-height:1.5;">{{ __('tracking.account_set_password_expire', ['minutes' => $expireMinutes], $locale) }}</p>
     </td></tr>
+
+    @include('emails.partials.tracking-button', ['trackingUrl' => $trackingUrl ?? null, 'locale' => $locale])
 
     {{-- CTA buttons --}}
     <tr><td style="padding:22px 28px 10px;">

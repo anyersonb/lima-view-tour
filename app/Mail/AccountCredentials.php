@@ -8,24 +8,29 @@ use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Password;
 
+/**
+ * Correo de cuenta del invitado. YA NO lleva la contraseña en claro (27-nov-2026):
+ * trae un enlace "Crea tu contraseña" (token del broker de customers, caduca) y
+ * el enlace de seguimiento de la compra.
+ */
 class AccountCredentials extends Mailable
 {
     use Queueable, SerializesModels;
 
     /**
-     * @param Customer $customer  Newly created guest customer
-     * @param string   $password  Plain-text temporary password (shown once in this email)
-     * @param string   $locale    es | en | pt
-     */
-    /**
      * NOTA: el parámetro de idioma se llama $mailLocale (no $locale) porque
      * Illuminate\Mail\Mailable ya define $locale y no se puede redeclarar readonly.
+     *
+     * @param Customer    $customer     Cuenta de invitado recién creada
+     * @param string      $mailLocale   es | en | pt
+     * @param string|null $trackingUrl  Enlace de seguimiento de la compra (opcional)
      */
     public function __construct(
         public readonly Customer $customer,
-        public readonly string $password,
-        public readonly string $mailLocale
+        public readonly string $mailLocale,
+        public readonly ?string $trackingUrl = null
     ) {}
 
     public function envelope(): Envelope
@@ -41,12 +46,24 @@ class AccountCredentials extends Mailable
 
     public function content(): Content
     {
+        $locale = in_array($this->mailLocale, ['es', 'en', 'pt'], true) ? $this->mailLocale : 'es';
+
+        // Token de restablecimiento (se guarda hasheado en customer_password_reset_tokens).
+        $token = Password::broker('customers')->createToken($this->customer);
+        $setPasswordUrl = route('customer.password.reset', [
+            'locale' => $locale,
+            'token'  => $token,
+            'email'  => $this->customer->email,
+        ]);
+
         return new Content(
             view: 'emails.account-credentials',
             with: [
-                'customer' => $this->customer,
-                'password' => $this->password,
-                'locale'   => $this->mailLocale,
+                'customer'       => $this->customer,
+                'locale'         => $locale,
+                'setPasswordUrl' => $setPasswordUrl,
+                'expireMinutes'  => (int) config('auth.passwords.customers.expire', 60),
+                'trackingUrl'    => $this->trackingUrl,
             ]
         );
     }

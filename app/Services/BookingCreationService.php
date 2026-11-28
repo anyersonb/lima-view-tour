@@ -182,11 +182,11 @@ class BookingCreationService
         // (CheckoutController no abre transacción propia, así que esta ES la
         // más externa) el envío ocurre en el mismo instante que antes.
         if ($pendingGuestMail !== null) {
-            DB::afterCommit(function () use ($pendingGuestMail) {
+            DB::afterCommit(function () use ($pendingGuestMail, $bookings) {
                 $this->sendGuestCredentialsMail(
                     $pendingGuestMail['customer'],
-                    $pendingGuestMail['plain'],
                     $pendingGuestMail['locale'],
+                    $bookings->first(),
                 );
             });
         }
@@ -262,11 +262,13 @@ class BookingCreationService
      * createBookings()'s DB::transaction() has committed. Failure is
      * non-fatal: log a warning and continue.
      */
-    private function sendGuestCredentialsMail(Customer $guestCustomer, string $plain, string $locale): void
+    private function sendGuestCredentialsMail(Customer $guestCustomer, string $locale, ?Booking $firstBooking = null): void
     {
         try {
+            $trackingUrl = $firstBooking ? BookingTracking::url($firstBooking, $locale) : null;
+
             Mail::to($guestCustomer->email)
-                ->send(new AccountCredentials($guestCustomer, $plain, $locale));
+                ->send(new AccountCredentials($guestCustomer, $locale, $trackingUrl));
         } catch (\Throwable $ex) {
             Log::warning('booking_creation.guest_credentials_email.failed', [
                 'email' => $guestCustomer->email,
