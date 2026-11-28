@@ -281,7 +281,8 @@ class TourResource extends Resource
                                 Forms\Components\Repeater::make('itinerary_es')->label('Itinerario')->schema([
                                     Forms\Components\TextInput::make('time')->label('Hora'),
                                     Forms\Components\TextInput::make('title')->label('Título'),
-                                    Forms\Components\Textarea::make('description')->label('Descripción')->rows(2),
+                                    Forms\Components\Textarea::make('description')->label('Descripción corta')->rows(2),
+                                    ...self::itineraryFichaFields(),
                                 ])->columns(3)->collapsible()->reorderable(),
                                 Forms\Components\TagsInput::make('includes_es')->label('Incluye')->placeholder('Agregar item'),
                                 Forms\Components\TagsInput::make('excludes_es')->label('No incluye')->placeholder('Agregar item'),
@@ -333,7 +334,8 @@ class TourResource extends Resource
                                 Forms\Components\Repeater::make('itinerary_en')->label('Itinerary')->schema([
                                     Forms\Components\TextInput::make('time')->label('Time'),
                                     Forms\Components\TextInput::make('title')->label('Title'),
-                                    Forms\Components\Textarea::make('description')->label('Description')->rows(2),
+                                    Forms\Components\Textarea::make('description')->label('Short description')->rows(2),
+                                    ...self::itineraryFichaFields(),
                                 ])->columns(3)->collapsible(),
                                 Forms\Components\TagsInput::make('includes_en')->label('Includes'),
                                 Forms\Components\TagsInput::make('excludes_en')->label('Excludes'),
@@ -380,7 +382,8 @@ class TourResource extends Resource
                                 Forms\Components\Repeater::make('itinerary_pt')->label('Roteiro')->schema([
                                     Forms\Components\TextInput::make('time')->label('Hora'),
                                     Forms\Components\TextInput::make('title')->label('Título'),
-                                    Forms\Components\Textarea::make('description')->label('Descrição')->rows(2),
+                                    Forms\Components\Textarea::make('description')->label('Descrição curta')->rows(2),
+                                    ...self::itineraryFichaFields(),
                                 ])->columns(3)->collapsible(),
                                 Forms\Components\TagsInput::make('includes_pt')->label('Inclui')->placeholder('Adicionar item'),
                                 Forms\Components\TagsInput::make('excludes_pt')->label('Não inclui')->placeholder('Adicionar item'),
@@ -492,8 +495,115 @@ class TourResource extends Resource
                                             ->label('OG Image'),
                                     ]),
                             ]),
+
+                        Tabs\Tab::make('Ficha del tour')
+                            ->icon('heroicon-o-clipboard-document-list')
+                            ->visible(fn (): bool => \App\Support\TourFlags::has('difficulty_level'))
+                            ->schema(self::fichaTabSchema()),
                     ]),
             ]);
+    }
+
+    /** Campos extra de cada parada del itinerario (se guardan dentro del mismo JSON del itinerario). */
+    protected static function itineraryFichaFields(): array
+    {
+        return [
+            Forms\Components\Select::make('type')
+                ->label('Tipo de parada')
+                ->options([
+                    'transfer' => 'Transporte',
+                    'photo' => 'Parada para fotos',
+                    'outside' => 'Visita exterior',
+                    'walk' => 'Recorrido a pie',
+                    'entry' => 'Entrada incluida',
+                    'other' => 'Otro (escribe el texto abajo)',
+                ])
+                ->placeholder('Sin etiqueta')
+                ->native(false)
+                ->helperText('Etiqueta de color que sale junto a la parada.'),
+            Forms\Components\TextInput::make('type_label')
+                ->label('Texto de la etiqueta (opcional)')
+                ->maxLength(40)
+                ->helperText('Si lo escribes, reemplaza al texto estándar del tipo elegido.'),
+            Forms\Components\Textarea::make('detail')
+                ->label('Texto largo ("Leer más")')
+                ->rows(3)
+                ->maxLength(1500)
+                ->columnSpanFull()
+                ->helperText('Se muestra al pulsar "Leer más" en esa parada. Si lo dejas vacío, la parada no lleva "Leer más".'),
+        ];
+    }
+
+    /** Pestaña "Ficha del tour": accesos rápidos, dificultad y recojo y retorno. Todo opcional. */
+    protected static function fichaTabSchema(): array
+    {
+        $langs = ['es' => 'Español', 'en' => 'Inglés', 'pt' => 'Portugués'];
+        $blocks = [];
+
+        $blocks[] = Forms\Components\Section::make('Extras de este tour')
+            ->description('Servicios opcionales que el cliente puede añadir al reservar este tour (traslado, almuerzo...). Se crean y se editan en Catálogo → Extras.')
+            ->visible(fn (): bool => \Illuminate\Support\Facades\Schema::hasTable('extras'))
+            ->schema([
+                Forms\Components\Select::make('extras')
+                    ->label('Extras que ofrece este tour')
+                    ->relationship('extras', 'name_es')
+                    ->multiple()->preload()->searchable(),
+            ])->collapsible();
+
+        $difficulty = [Forms\Components\Select::make('difficulty_level')
+            ->label('Grado de dificultad')
+            ->options(['low' => 'Bajo', 'medium' => 'Medio', 'high' => 'Alto'])
+            ->placeholder('Sin indicar')
+            ->native(false)];
+        foreach ($langs as $l => $n) {
+            $difficulty[] = Forms\Components\Textarea::make("difficulty_text_{$l}")
+                ->label("Explicación ({$n})")->rows(2)->maxLength(600)
+                ->helperText($l === 'es' ? 'Ejemplo: El recorrido incluye una caminata corta por el Centro Histórico. Apta para la mayoría de las personas.' : 'Si lo dejas vacío se muestra el texto en español.');
+        }
+        $blocks[] = Forms\Components\Section::make('Dificultad del tour')
+            ->description('Opcional. Si no eliges un nivel ni escribes texto, el bloque no aparece en la ficha.')
+            ->schema($difficulty)->columns(1)->collapsible();
+
+        $quick = [];
+        foreach ($langs as $l => $n) {
+            $quick[] = Forms\Components\Repeater::make("quick_access_{$l}")
+                ->label("Accesos rápidos ({$n})")
+                ->schema([
+                    Forms\Components\TextInput::make('label')->label('Texto principal')->required()->maxLength(40)->placeholder('Recojo en hotel'),
+                    Forms\Components\TextInput::make('detail')->label('Texto secundario')->maxLength(60)->placeholder('Ver cobertura'),
+                    Forms\Components\Select::make('target')->label('Lleva a')->required()->native(false)->options([
+                        'reserva' => 'Tarjeta de reserva',
+                        'itinerario' => 'Itinerario',
+                        'incluye' => 'Qué incluye',
+                        'recojo' => 'Recojo y retorno',
+                        'preguntas' => 'Preguntas frecuentes',
+                    ])->default('itinerario'),
+                ])->columns(3)->maxItems(3)->defaultItems(0)->collapsible()->reorderable()
+                ->itemLabel(fn (array $state): ?string => $state['label'] ?? null);
+        }
+        $blocks[] = Forms\Components\Section::make('Accesos rápidos (debajo de las fotos)')
+            ->description('Hasta 3 botones que llevan a una parte de la ficha (por ejemplo "Recojo en hotel · Ver cobertura"). Si no cargas ninguno, la ficha muestra la duración, el recojo y el idioma automáticamente.')
+            ->schema($quick)->collapsible()->collapsed();
+
+        $pickup = [];
+        foreach ($langs as $l => $n) {
+            $pickup[] = Forms\Components\Textarea::make("pickup_zone_included_{$l}")->label("Zona incluida ({$n})")->rows(3)
+                ->helperText($l === 'es' ? 'Ejemplo: El recojo y retorno están incluidos para hoteles en Miraflores y San Isidro. Si te alojas en Barranco, consúltanos por WhatsApp.' : null);
+            $pickup[] = Forms\Components\Textarea::make("pickup_zone_outside_{$l}")->label("Fuera de la zona ({$n})")->rows(3)
+                ->helperText($l === 'es' ? 'Ejemplo: Si tu alojamiento queda fuera de la zona, te recogemos en el Parque del Amor, debajo de El Beso.' : null);
+            $pickup[] = Forms\Components\Textarea::make("pickup_confirmation_{$l}")->label("Confirmación de recojo ({$n})")->rows(3)
+                ->helperText($l === 'es' ? 'Ejemplo: Te confirmaremos por WhatsApp la hora exacta de recojo el día anterior.' : null);
+            $pickup[] = Forms\Components\TextInput::make("pickup_maps_label_{$l}")->label("Texto del enlace a Google Maps ({$n})")->maxLength(120)
+                ->helperText($l === 'es' ? 'Ejemplo: Ver la escultura El Beso en Google Maps' : null);
+        }
+        $pickup[] = Forms\Components\TextInput::make('pickup_maps_url')->label('Enlace de Google Maps (punto de encuentro)')
+            ->url()->maxLength(500)->columnSpanFull()
+            ->helperText('Pega el enlace completo (https://...). Es el mismo para todos los idiomas.');
+        $blocks[] = Forms\Components\Section::make('Recojo y retorno')
+            ->description('Opcional. Si no completas nada aquí, la ficha sigue mostrando el texto de "Notas importantes" dentro de la tarjeta "Recojo y retorno". Los horarios de salida se toman solos de "Varios horarios de salida" / "Hora salida".')
+            ->schema($pickup)->columns(1)->collapsible();
+
+        return $blocks;
     }
 
     /**
