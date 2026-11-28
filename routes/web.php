@@ -270,21 +270,21 @@ Route::prefix('{locale}')
         // van ANTES de {token}. Token inválido => 404 genérico idéntico. Nunca id ni referencia como credencial.
         Route::middleware(TrackingPrivacyHeaders::class)->group(function () {
             Route::get('/mi-reserva/recuperar', [BookingTrackingController::class, 'recoverForm'])
-                ->middleware('throttle:30,1')
+                ->middleware('throttle:tracking-show')
                 ->name('tracking.recover');
             Route::post('/mi-reserva/recuperar', [BookingTrackingController::class, 'recover'])
                 ->middleware('throttle:tracking-recover')
                 ->name('tracking.recover.send');
             Route::get('/mi-reserva/{token}', [BookingTrackingController::class, 'show'])
-                ->middleware('throttle:30,1')
+                ->middleware('throttle:tracking-show')
                 ->name('tracking.show');
             Route::post('/mi-reserva/{token}/recojo/{reference}', [BookingTrackingController::class, 'pickup'])
                 ->where('reference', '[A-Za-z0-9\-]{4,32}')
-                ->middleware('throttle:5,1')
+                ->middleware('throttle:tracking-pickup')
                 ->name('tracking.pickup');
             Route::get('/mi-reserva/{token}/calendario/{reference}', [BookingTrackingController::class, 'ics'])
                 ->where('reference', '[A-Za-z0-9\-]{4,32}')
-                ->middleware('throttle:30,1')
+                ->middleware('throttle:tracking-ics')
                 ->name('tracking.ics');
         });
 

@@ -53,6 +53,12 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->ip());
         });
 
+        // Seguimiento: limitadores NOMBRADOS. Con throttle:N,M (numérico) todas las rutas comparten el mismo contador por IP,
+        // y 6 vistas de la página bloqueaban el guardado del recojo (429) y el login.
+        RateLimiter::for('tracking-show', fn (Request $request) => Limit::perMinute(30)->by('tk-show|'.$request->ip()));
+        RateLimiter::for('tracking-pickup', fn (Request $request) => Limit::perMinute(5)->by('tk-pickup|'.$request->ip()));
+        RateLimiter::for('tracking-ics', fn (Request $request) => Limit::perMinute(30)->by('tk-ics|'.$request->ip()));
+
         RateLimiter::for('checkout', function (Request $request) {
             return Limit::perMinute(5)->by($request->ip());
         });
