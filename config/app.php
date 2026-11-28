@@ -61,6 +61,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trusted hosts (pentest 28-nov-2026, F1/F2)
+    |--------------------------------------------------------------------------
+    |
+    | Hosts aceptados además del de APP_URL (y su gemelo con/sin www). Con
+    | TrustHosts activo, cualquier otro Host responde 404; y aunque no lo esté,
+    | ForceTrustedRootUrl arma las URLs desde APP_URL en vez de usar ese Host.
+    | APP_ENFORCE_TRUSTED_HOSTS: vacío = Laravel decide (activo fuera de local
+    | y de los tests); true/false lo fuerza.
+    |
+    */
+
+    'trusted_hosts' => env('APP_TRUSTED_HOSTS', 'limaviewtours.com,www.limaviewtours.com'),
+
+    'enforce_trusted_hosts' => env('APP_ENFORCE_TRUSTED_HOSTS'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Force HTTPS
     |--------------------------------------------------------------------------
     |

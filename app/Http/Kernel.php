@@ -14,7 +14,9 @@ class Kernel extends HttpKernel
      * @var array<int, class-string|string>
      */
     protected $middleware = [
-        // \App\Http\Middleware\TrustHosts::class,
+        // Pentest 28-nov-2026 (F1/F2): sin esto, un Host falseado envenenaba los enlaces de los correos.
+        \App\Http\Middleware\TrustHosts::class,
+        \App\Http\Middleware\ForceTrustedRootUrl::class,
         \App\Http\Middleware\TrustProxies::class,
         \Illuminate\Http\Middleware\HandleCors::class,
         \App\Http\Middleware\PreventRequestsDuringMaintenance::class,
