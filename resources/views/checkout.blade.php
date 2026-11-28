@@ -37,7 +37,9 @@
         $current = (float) $it['subtotal'];
         $before = (float) ($it['price_before'] ?? 0);
         $unit = (float) $it['unit_price'];
-        $old = ($before > $unit && $unit > 0) ? round($before * $pax, 2) : $current;
+        $extrasAmt = (float) ($it['extras_total'] ?? 0);
+        // El precio antes de oferta solo aplica al tour; los extras no tienen precio anterior.
+        $old = ($before > $unit && $unit > 0) ? round($before * $pax + $extrasAmt, 2) : $current;
         $save = max(0, round($old - $current, 2));
         $hasOwnTime = ! empty($it['available_slots']['slots'] ?? []);
 
@@ -160,6 +162,13 @@
                                 <span class="cf-reservation-fact"><i>{!! $svgFact('users') !!}</i><span><em>{{ __('checkout_ui.cf_fact_pax') }}</em> <b>{{ $c['pax'] }}</b></span></span>
                                 <span class="cf-reservation-fact"><i>{!! $svgFact('clock') !!}</i><span><em>{{ __('checkout_ui.cf_fact_start') }}</em> <b>{{ $c['time_label'] ?: __('checkout_ui.cf_time_tbc') }}</b></span></span>
                             </div>
+                            @if (! empty($c['extras']))
+                                <ul class="cf-tour-extras" aria-label="{{ __('extras.title') }}">
+                                    @foreach ($c['extras'] as $x)
+                                        <li class="cf-tour-extras__item"><span>+ {{ $x['name'] }} <small>({{ $x['quantity'] }} × {{ $usd($x['unit_price']) }} {{ __('extras.unit.'.$x['unit']) }})</small>@if (! empty($x['details']))<small> · {{ __('extras.direction.'.($x['details']['direction'] ?? 'hotel_airport')) }} · {{ $x['details']['date'] ?? '' }} {{ $x['details']['time'] ?? '' }}</small>@endif</span> <b>{{ $usd($x['total']) }}</b></li>
+                                    @endforeach
+                                </ul>
+                            @endif
                             <button class="cf-tour-extra" data-cf-details="{{ $c['row_id'] }}" type="button">{{ __('checkout_ui.cf_details') }} <span aria-hidden="true">⌄</span></button>
                         </div>
                         <div class="cf-price-side">

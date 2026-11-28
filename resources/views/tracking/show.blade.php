@@ -156,6 +156,9 @@
             <h3 class="tk-h3">{{ __('tracking.money') }}</h3>
             <dl class="tk-dl">
                 <div><dt>{{ __('tracking.price_per_person') }}</dt><dd>{{ $usd($b->unit_price) }}</dd></div>
+                @foreach ($b->extrasLines() as $extraLine)
+                    <div><dt>{{ __('tracking.extra') }}: {{ $extraLine['name'] }} <span class="tk-muted">({{ $extraLine['quantity'] }} × {{ $usd($extraLine['unit_price']) }} {{ $extraLine['unit_label'] }})@if ($extraLine['detail']) · {{ $extraLine['detail'] }}@endif</span></dt><dd>{{ $usd($extraLine['total']) }}</dd></div>
+                @endforeach
                 @if ($b->hasDiscount())
                     <div><dt>{{ __('tracking.discount') }}</dt><dd>− {{ $usd($b->discount_amount) }}</dd></div>
                 @endif

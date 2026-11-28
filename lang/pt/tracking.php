@@ -55,6 +55,7 @@ return [
 
     'money' => 'Pagamentos',
     'price_per_person' => 'Preço por pessoa',
+    'extra' => 'Extra',
     'discount' => 'Desconto',
     'total' => 'Total',
     'paid' => 'Pago',

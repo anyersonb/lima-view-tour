@@ -227,13 +227,32 @@ class BookingResource extends Resource
                             ->visible(fn (Forms\Get $get) => filled($get('discount_type')))
                             ->content(fn (Forms\Get $get) => 'US$'.number_format((float) $get('discount_amount'), 2)),
 
+                        // Extras contratados por el cliente (solo lectura: snapshot de nombre y precio al momento de reservar).
+                        Forms\Components\Placeholder::make('extras_summary')
+                            ->label('Extras contratados')
+                            ->visible(fn (?\App\Models\Booking $record) => $record !== null && $record->extrasLines('es') !== [])
+                            ->content(function (?\App\Models\Booking $record) {
+                                $lines = collect($record?->extrasLines('es') ?? [])->map(fn (array $l) => '+ '.$l['name']
+                                    .' ('.$l['quantity'].' × US$'.number_format($l['unit_price'], 2).' '.$l['unit_label'].')'
+                                    .($l['detail'] ? ' — '.$l['detail'] : '')
+                                    .' = US$'.number_format($l['total'], 2))->all();
+
+                                return new \Illuminate\Support\HtmlString(nl2br(e(implode("
+", $lines))));
+                            })
+                            ->helperText('Ya están sumados al total. Si cambias el número de pasajeros, el importe de los extras se mantiene.')
+                            ->columnSpanFull(),
+                        Forms\Components\Hidden::make('extras_total')
+                            ->visible(fn () => \Illuminate\Support\Facades\Schema::hasColumn('bookings', 'extras_total'))
+                            ->dehydrated(fn () => \Illuminate\Support\Facades\Schema::hasColumn('bookings', 'extras_total')),
+
                         Forms\Components\TextInput::make('total_price')
                             ->label('TOTAL a cobrar')
                             ->prefix('US$')
                             ->required()
                             ->numeric()
                             ->readOnly()
-                            ->helperText('Se calcula solo: (precio × pasajeros) − descuento.')
+                            ->helperText('Se calcula solo: (precio × pasajeros) + extras − descuento. Los niños pagan igual que los adultos.')
                             ->columnSpanFull(),
 
                         Forms\Components\Hidden::make('discount_amount')->default(0),
@@ -373,6 +392,8 @@ class BookingResource extends Resource
     {
         $unit = (float) $get('unit_price');
         $pax = max(0, (int) $get('adults') + (int) $get('children'));
+        // Extras ya contratados (importe fijo del snapshot de la reserva): se suman, no se pierden al editar.
+        $extras = max(0, (float) $get('extras_total'));
         $gross = round($unit * $pax, 2);
 
         $type = $get('discount_type');
@@ -386,7 +407,7 @@ class BookingResource extends Resource
         }
 
         $set('discount_amount', number_format($discount, 2, '.', ''));
-        $set('total_price', number_format(max(0, $gross - $discount), 2, '.', ''));
+        $set('total_price', number_format(max(0, $gross - $discount + $extras), 2, '.', ''));
     }
 
     public static function table(Table $table): Table

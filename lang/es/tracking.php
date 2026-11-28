@@ -59,6 +59,7 @@ return [
     // Montos
     'money' => 'Pagos',
     'price_per_person' => 'Precio por persona',
+    'extra' => 'Extra',
     'discount' => 'Descuento',
     'total' => 'Total',
     'paid' => 'Pagado',
