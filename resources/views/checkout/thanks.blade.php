@@ -116,7 +116,7 @@
 </div>
 
 @push('scripts')
-<script src="{{ asset('js/tracking.js') }}?v=20261127a" defer></script>
+<script src="{{ asset('js/tracking.js') }}?v=20261128a" defer></script>
 @endpush
 
 @if ($conversionPayload)

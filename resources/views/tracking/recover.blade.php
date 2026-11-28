@@ -13,7 +13,7 @@
 
 @push('head')
 <link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261125b">
-<link rel="stylesheet" href="{{ asset('css/tracking.css') }}?v=20261127a">
+<link rel="stylesheet" href="{{ asset('css/tracking.css') }}?v=20261128c">
 @endpush
 
 @section('content')
@@ -40,7 +40,7 @@
                 <input id="tk-email" type="email" name="email" value="{{ old('email') }}" maxlength="190" required autocomplete="email">
                 @error('email') <p class="tk-error">{{ $message }}</p> @enderror
             </div>
-            <button type="submit" class="cf-btn tk-btn">{{ __('tracking.recover_submit') }}</button>
+            <button type="submit" class="tk-btn">{{ __('tracking.recover_submit') }}</button>
         </form>
     </section>
     <p><a class="tk-link" href="{{ route('home', ['locale' => $locale]) }}">{{ __('tracking.back_home') }}</a></p>

@@ -13,7 +13,7 @@
 
 @push('head')
 <link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261125b">
-<link rel="stylesheet" href="{{ asset('css/tracking.css') }}?v=20261127a">
+<link rel="stylesheet" href="{{ asset('css/tracking.css') }}?v=20261128c">
 @endpush
 
 @section('content')
@@ -22,8 +22,10 @@
 <div class="cf-checkout tk-wrap">
     <h1 class="cf-headline">{{ __('tracking.not_found_title') }}</h1>
     <p class="cf-lead">{{ __('tracking.not_found_text') }}</p>
-    <p><a class="cf-btn tk-btn" href="{{ route('tracking.recover', ['locale' => $locale]) }}">{{ __('tracking.recover_title') }}</a></p>
-    <p><a class="tk-link" href="{{ route('home', ['locale' => $locale]) }}">{{ __('tracking.back_home') }}</a></p>
+    <section class="cf-panel">
+        <a class="tk-btn" href="{{ route('tracking.recover', ['locale' => $locale]) }}">{{ __('tracking.recover_title') }}</a>
+        <p><a class="tk-link" href="{{ route('home', ['locale' => $locale]) }}">{{ __('tracking.back_home') }}</a></p>
+    </section>
 </div>
 </div>
 </div>

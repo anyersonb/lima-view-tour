@@ -131,4 +131,12 @@ return [
     'account_set_password' => 'Crea tu contraseña',
     'account_set_password_text' => 'Creamos una cuenta con tu correo para que gestiones tus reservas. Elige tu propia contraseña con este botón (el enlace caduca).',
     'account_set_password_expire' => 'Este enlace vence en :minutes minutos. Si caduca, usa "Olvidé mi contraseña" en la página de ingreso.',
+
+    // Estado global (chip de la cabecera) y paso "operador" pendiente
+    'overall_payment' => 'Pago pendiente',
+    'overall_progress' => 'En coordinación',
+    'overall_ready' => 'Todo listo',
+    'overall_completed' => 'Tour realizado',
+    'overall_cancelled' => 'Cancelada',
+    'step_operator_wait' => 'Revisamos tu reserva y la confirmamos.',
 ];
