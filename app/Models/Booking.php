@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\BookingCalendar;
+use App\Support\BookingTracking;
 use App\Support\PaymentPlan;
 use App\Support\TourLanguage;
 use Illuminate\Support\Carbon;
@@ -31,7 +32,17 @@ class Booking extends Model
         'balance_due_at' => 'datetime',
         'balance_paid_at' => 'datetime',
         'balance_reminder_sent_at' => 'datetime',
+        // Seguimiento de la compra (27-nov-2026)
+        'operator_confirmed_at' => 'datetime',
+        'logistics_confirmed_at' => 'datetime',
+        'pickup_customer_updated_at' => 'datetime',
     ];
+
+    /** URL pública de seguimiento (/{locale}/mi-reserva/{token}); genera el token si falta. */
+    public function trackingUrl(?string $locale = null): ?string
+    {
+        return BookingTracking::url($this, $locale);
+    }
 
     /**
      * Readable language of the tour ("Español", "English", "Português") or null.
@@ -53,6 +64,12 @@ class Booking extends Model
         static::creating(function (self $b) {
             if (empty($b->reference)) {
                 $b->reference = 'LVT-'.strtoupper(Str::random(8));
+            }
+
+            // Reservas creadas fuera del checkout (admin, links de pago): su propio token.
+            // BookingCreationService ya asigna UNO compartido por compra antes de llegar aquí.
+            if (empty($b->tracking_token) && BookingTracking::hasColumns()) {
+                $b->tracking_token = BookingTracking::newToken();
             }
         });
     }

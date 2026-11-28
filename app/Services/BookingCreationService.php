@@ -7,6 +7,7 @@ use App\Models\Booking;
 use App\Models\Customer;
 use App\Models\Tour;
 use App\Support\BookingCalendar;
+use App\Support\BookingTracking;
 use App\Support\PaymentPlan;
 use App\Support\TourFlags;
 use App\Support\TourLanguage;
@@ -76,6 +77,9 @@ class BookingCreationService
             : null;
         $pendingGuestMail = null;
 
+        // Seguimiento (27-nov-2026): UN token por compra, compartido por todas las reservas del lote.
+        $trackingToken = BookingTracking::hasColumns() ? BookingTracking::newToken() : null;
+
         // Plan de pago: modo + reparto por reserva (solo si las columnas existen).
         $planColumns = self::hasPlanColumns();
         $mode = $plan['mode'] ?? ($paid ? PaymentPlan::FULL : PaymentPlan::LATER);
@@ -89,13 +93,13 @@ class BookingCreationService
 
         $bookings = DB::transaction(function () use (
             $itemsList, $customer, $method, $paymentReference, $paid, $locale, $hasPickupColumns, $noPickupTourIds, $tourLanguage, &$pendingGuestMail,
-            $planColumns, $mode, $allocation, $tours, $slotColumns, $todayLima
+            $planColumns, $mode, $allocation, $tours, $slotColumns, $todayLima, $trackingToken
         ): Collection {
             $customerId = $this->resolveCustomerId($customer, $locale, $pendingGuestMail);
 
             return $itemsList->map(function (array $item, int $idx) use (
                 $customer, $method, $paymentReference, $paid, $locale, $hasPickupColumns, $noPickupTourIds, $tourLanguage, $customerId,
-                $planColumns, $mode, $allocation, $tours, $slotColumns, $todayLima
+                $planColumns, $mode, $allocation, $tours, $slotColumns, $todayLima, $trackingToken
             ): Booking {
                 $attrs = [
                     'customer_id' => $customerId,
@@ -121,6 +125,10 @@ class BookingCreationService
                     // directo sin el guard de Schema::hasColumn() de abajo.
                     'notes' => $customer['notes'] ?? null,
                 ];
+
+                if ($trackingToken !== null) {
+                    $attrs['tracking_token'] = $trackingToken;
+                }
 
                 if ($tourLanguage !== null) {
                     $attrs['tour_language'] = $tourLanguage;

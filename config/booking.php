@@ -87,4 +87,10 @@ return [
      */
     'only_full_payment' => (bool) env('BOOKING_ONLY_FULL_PAYMENT', true),
 
+    /*
+     | Seguimiento de la compra (27-nov-2026): horas mínimas antes de la salida
+     | para que el turista complete/cambie su hotel de recojo desde la página.
+     */
+    'pickup_edit_min_hours' => (int) env('BOOKING_PICKUP_EDIT_MIN_HOURS', 12),
+
 ];
