@@ -37,6 +37,9 @@ class Tour extends Model
         'card_chips_es' => 'array',
         'card_chips_en' => 'array',
         'card_chips_pt' => 'array',
+        'quick_access_es' => 'array',
+        'quick_access_en' => 'array',
+        'quick_access_pt' => 'array',
         'seo_keywords' => 'array',
         'is_featured' => 'boolean',
         'is_published' => 'boolean',
@@ -103,6 +106,12 @@ class Tour extends Model
         }
 
         return $slug;
+    }
+
+    /** Extras opcionales asignados a este tour (todos; filtrar con ->active() para la ficha). */
+    public function extras(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(Extra::class, 'extra_tour')->orderBy('extras.order')->orderBy('extras.id');
     }
 
     public function region(): BelongsTo

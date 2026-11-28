@@ -37,6 +37,8 @@ class CartItemRequest extends FormRequest
             'tour_id' => ['required', 'integer', 'exists:tours,id'],
             'adults' => ['required', 'integer', 'min:1', 'max:20'],
             'children' => ['required', 'integer', 'min:0', 'max:20'],
+            // Extras opcionales (ids + datos del traslado). El detalle se valida en ExtraPricing.
+            'extras' => ['nullable', 'array', 'max:'.\App\Support\ExtraPricing::MAX_PER_ROW],
             'travel_date' => array_merge(['required'], BookingCalendar::dateRules($this->tour())),
             // Horario elegido: obligatorio si el tour ofrece varios; si es hoy, debe cumplir el margen.
             'departure_slot' => BookingCalendar::slotRules($this->tour(), is_string($this->input('travel_date')) ? $this->input('travel_date') : null, true),

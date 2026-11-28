@@ -88,18 +88,19 @@ class BookingCreationService
         $dueCents = (int) ($plan['due_cents'] ?? ($paid ? $totalCents : 0));
         $allocation = PaymentPlan::allocate($itemsList, $totalCents, $dueCents);
         $slotColumns = Schema::hasColumn('bookings', 'departure_slot');
+        $extrasColumns = Schema::hasColumn('bookings', 'extras') && Schema::hasColumn('bookings', 'extras_total');
         $todayLima = BookingCalendar::today()->toDateString();
         $tours = Tour::query()->whereIn('id', $items->pluck('tour_id')->filter()->unique()->all())->get()->keyBy('id');
 
         $bookings = DB::transaction(function () use (
             $itemsList, $customer, $method, $paymentReference, $paid, $locale, $hasPickupColumns, $noPickupTourIds, $tourLanguage, &$pendingGuestMail,
-            $planColumns, $mode, $allocation, $tours, $slotColumns, $todayLima, $trackingToken
+            $planColumns, $mode, $allocation, $tours, $slotColumns, $todayLima, $trackingToken, $extrasColumns
         ): Collection {
             $customerId = $this->resolveCustomerId($customer, $locale, $pendingGuestMail);
 
             return $itemsList->map(function (array $item, int $idx) use (
                 $customer, $method, $paymentReference, $paid, $locale, $hasPickupColumns, $noPickupTourIds, $tourLanguage, $customerId,
-                $planColumns, $mode, $allocation, $tours, $slotColumns, $todayLima, $trackingToken
+                $planColumns, $mode, $allocation, $tours, $slotColumns, $todayLima, $trackingToken, $extrasColumns
             ): Booking {
                 $attrs = [
                     'customer_id' => $customerId,
@@ -128,6 +129,13 @@ class BookingCreationService
 
                 if ($trackingToken !== null) {
                     $attrs['tracking_token'] = $trackingToken;
+                }
+
+                // Extras contratados: snapshot (nombre, unidad, precio, cantidad, total, datos del traslado).
+                // total_price (= subtotal del ítem) ya los incluye. Solo si la migración corrió.
+                if ($extrasColumns && ! empty($item['extras']) && is_array($item['extras'])) {
+                    $attrs['extras'] = array_values($item['extras']);
+                    $attrs['extras_total'] = round((float) ($item['extras_total'] ?? array_sum(array_column($item['extras'], 'total'))), 2);
                 }
 
                 if ($tourLanguage !== null) {

@@ -6,6 +6,7 @@ use App\Exceptions\CartItemNotFoundException;
 use App\Exceptions\CartLimitExceededException;
 use App\Models\Tour;
 use App\Support\BookingCalendar;
+use App\Support\ExtraPricing;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Session;
 
@@ -41,7 +42,7 @@ class CartService
      * combinación tour + fecha + horario. $departureSlot ya viene validado
      * contra el tour; si el tour tiene un solo horario se asigna solo.
      */
-    public function add(Tour $tour, int $adults, int $children, string $travelDate, ?string $departureSlot = null): void
+    public function add(Tour $tour, int $adults, int $children, string $travelDate, ?string $departureSlot = null, array $extraSelection = []): void
     {
         $departureSlot = BookingCalendar::resolveSlot($tour, $departureSlot);
         $rowId = $this->buildRowId($tour->id, $travelDate, $departureSlot);
@@ -63,11 +64,15 @@ class CartService
             );
         }
 
+        // Extras: el precio sale SIEMPRE de la base de datos (ExtraPricing); lanza ValidationException si algo es inválido.
+        $extras = ExtraPricing::resolve($tour, $extraSelection, $adults, $children, true);
+
         if (isset($items[$rowId])) {
             $items[$rowId]['adults'] = $adults;
             $items[$rowId]['children'] = $children;
             $items[$rowId]['quantity'] = $adults + $children;
-            $items[$rowId]['subtotal'] = round($items[$rowId]['unit_price'] * ($adults + $children), 2);
+            $items[$rowId]['extras'] = $extras['items'];
+            $items[$rowId] = $this->withTotals($items[$rowId], $extras['total']);
         } else {
             $locale = app()->getLocale();
             $items[$rowId] = [
@@ -82,7 +87,10 @@ class CartService
                 'adults' => $adults,
                 'children' => $children,
                 'quantity' => $adults + $children,
-                'subtotal' => round((float) $tour->price * ($adults + $children), 2),
+                'tour_subtotal' => round((float) $tour->price * ($adults + $children), 2),
+                'extras' => $extras['items'],
+                'extras_total' => $extras['total'],
+                'subtotal' => round((float) $tour->price * ($adults + $children) + $extras['total'], 2),
                 'travel_date' => $travelDate,
                 'departure_slot' => $departureSlot,
             ];
@@ -167,7 +175,8 @@ class CartService
         }
 
         $items[$newRowId]['quantity'] = $items[$newRowId]['adults'] + $items[$newRowId]['children'];
-        $items[$newRowId]['subtotal'] = round($items[$newRowId]['unit_price'] * $items[$newRowId]['quantity'], 2);
+        // Los extras por persona / por adulto dependen de los pasajeros: se recalculan con el precio de la BD.
+        $items[$newRowId] = $this->withTotals($items[$newRowId], null, true);
 
         Session::put(self::SESSION_ITEMS, $items);
 
@@ -351,10 +360,79 @@ class CartService
         return md5($tourId.$travelDate.($slot ? '|'.$slot : ''));
     }
 
+    /**
+     * Fija tour_subtotal / extras_total / subtotal de una fila. Con $extrasTotal = null (o $reprice) los extras
+     * se recalculan desde la BD según los pasajeros actuales; los inactivos o ya no asignados se descartan.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function withTotals(array $row, ?float $extrasTotal = null, bool $reprice = false): array
+    {
+        if ($reprice || ($extrasTotal === null && ! empty($row['extras']))) {
+            $row = $this->repriceExtras($row);
+            $extrasTotal = (float) ($row['extras_total'] ?? 0);
+        }
+
+        $qty = (int) ($row['adults'] ?? 0) + (int) ($row['children'] ?? 0);
+        $row['quantity'] = $qty;
+        $row['tour_subtotal'] = round((float) $row['unit_price'] * $qty, 2);
+        $row['extras_total'] = round((float) ($extrasTotal ?? 0), 2);
+        $row['subtotal'] = round($row['tour_subtotal'] + $row['extras_total'], 2);
+
+        return $row;
+    }
+
+    /**
+     * Recalcula los extras de una fila desde la BD (precio, unidad y disponibilidad manda el servidor).
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function repriceExtras(array $row): array
+    {
+        if (empty($row['extras'])) {
+            $row['extras'] = [];
+            $row['extras_total'] = 0.0;
+
+            return $row;
+        }
+
+        $tour = Tour::find($row['tour_id'] ?? 0);
+        if (! $tour) {
+            $row['extras'] = [];
+            $row['extras_total'] = 0.0;
+
+            return $row;
+        }
+
+        $res = ExtraPricing::resolve(
+            $tour,
+            ExtraPricing::selectionFromSnapshot($row['extras']),
+            (int) ($row['adults'] ?? 0),
+            (int) ($row['children'] ?? 0),
+            false
+        );
+        $row['extras'] = $res['items'];
+        $row['extras_total'] = $res['total'];
+
+        return $row;
+    }
+
     /** @return array<string, array<string, mixed>> */
     private function rawItems(): array
     {
-        return Session::get(self::SESSION_ITEMS, []);
+        $items = Session::get(self::SESSION_ITEMS, []);
+
+        // Filas con extras: se revalidan contra la BD en cada lectura (un extra desactivado o con otro precio
+        // nunca llega al cobro con el precio viejo). Sin extras no hay consultas.
+        foreach ($items as $rowId => $row) {
+            if (! empty($row['extras']) && is_array($row)) {
+                $items[$rowId] = $this->withTotals($row, null, true);
+            }
+        }
+
+        return $items;
     }
 
     private function calculateDiscount(array $coupon, float $subtotal): float

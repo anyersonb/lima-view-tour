@@ -27,6 +27,8 @@ class Booking extends Model
         'discount_value' => 'decimal:2',
         'discount_amount' => 'decimal:2',
         'payment_reminder_sent_at' => 'datetime',
+        'extras' => 'array',
+        'extras_total' => 'decimal:2',
         'amount_paid' => 'decimal:2',
         'balance_due' => 'decimal:2',
         'balance_due_at' => 'datetime',
@@ -64,6 +66,47 @@ class Booking extends Model
     public function getTourLanguageLabelAttribute(): ?string
     {
         return TourLanguage::label($this->getAttributes()['tour_language'] ?? null);
+    }
+
+    /**
+     * Extras contratados (snapshot), listos para pintar en correos, seguimiento y panel.
+     * Cada fila: name, quantity, unit_label, unit_price, total, detail (trayecto · fecha · hora, o null).
+     * Lee por getAttributes() para ser seguro mientras bookings.extras no esté migrada.
+     *
+     * @return list<array{name: string, quantity: int, unit_label: string, unit_price: float, total: float, detail: ?string}>
+     */
+    public function extrasLines(?string $locale = null): array
+    {
+        $raw = $this->getAttributes()['extras'] ?? null;
+        $rows = is_string($raw) ? (json_decode($raw, true) ?: []) : (is_array($raw) ? $raw : []);
+        $locale = $locale ?: app()->getLocale();
+        $out = [];
+
+        foreach ($rows as $r) {
+            if (! is_array($r) || ! isset($r['name'])) {
+                continue;
+            }
+            $d = is_array($r['details'] ?? null) ? $r['details'] : null;
+            $detail = null;
+            if ($d) {
+                $parts = array_filter([
+                    isset($d['direction']) ? __('extras.direction.'.$d['direction'], [], $locale) : null,
+                    $d['date'] ?? null,
+                    $d['time'] ?? null,
+                ]);
+                $detail = $parts ? implode(' · ', $parts) : null;
+            }
+            $out[] = [
+                'name' => (string) $r['name'],
+                'quantity' => (int) ($r['quantity'] ?? 1),
+                'unit_label' => __('extras.unit.'.($r['unit'] ?? 'per_person'), [], $locale),
+                'unit_price' => (float) ($r['unit_price'] ?? 0),
+                'total' => (float) ($r['total'] ?? 0),
+                'detail' => $detail,
+            ];
+        }
+
+        return $out;
     }
 
     public function hasDiscount(): bool

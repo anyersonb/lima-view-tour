@@ -14,6 +14,7 @@ use App\Services\PaymentLockService;
 use App\Support\BookingCalendar;
 use App\Support\CartPageData;
 use App\Support\CheckoutPayment;
+use App\Support\ExtraPricing;
 use App\Support\TourFlags;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -225,6 +226,8 @@ class CartController extends Controller
                 (int) $request->validated('children'),
                 $request->validated('travel_date'),
                 $request->validated('departure_slot'),
+                // Extras: solo ids + datos del traslado; el precio lo calcula el servidor (ExtraPricing).
+                ExtraPricing::normalizeSelection($request->input('extras')),
             );
 
             if ($request->wantsJson()) {
@@ -249,6 +252,18 @@ class CartController extends Controller
             }
 
             return redirect()->back()->withErrors(['general' => $e->getMessage()]);
+
+        } catch (ValidationException $e) {
+            // Extras inválidos (inactivo, no asignado, traslado incompleto...): 422 con el error por campo.
+            if ($request->wantsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => collect($e->errors())->flatten()->first() ?? __('cart.error'),
+                    'errors' => $e->errors(),
+                ], 422);
+            }
+
+            throw $e;
 
         } catch (\Throwable $e) {
             Log::error('CartController@store: failed to add item', [
@@ -500,6 +515,13 @@ class CartController extends Controller
                     'children' => (int) ($it['children'] ?? 0),
                     'quantity' => (int) ($it['quantity'] ?? 1),
                     'subtotal' => (float) ($it['subtotal'] ?? 0),
+                    // Extras ya calculados por el servidor (nombre, cantidad, total); subtotal los incluye.
+                    'extras' => array_map(fn ($x) => [
+                        'name' => (string) ($x['name'] ?? ''),
+                        'quantity' => (int) ($x['quantity'] ?? 1),
+                        'total' => (float) ($x['total'] ?? 0),
+                    ], (array) ($it['extras'] ?? [])),
+                    'extras_total' => (float) ($it['extras_total'] ?? 0),
                 ];
             })->values()->all();
 
