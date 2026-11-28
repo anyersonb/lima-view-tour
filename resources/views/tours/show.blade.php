@@ -202,7 +202,7 @@
     // queda en el HTML dentro de un <details> (no se pierde texto indexable respecto a la ficha anterior).
     $subtitleText = trim((string) $tour->localized('subtitle'));
     $descPlain    = trim(strip_tags((string) $tour->description));
-    $summaryLead  = $subtitleText !== '' ? $subtitleText : \Illuminate\Support\Str::limit($descPlain, 260);
+    $summaryLead  = $subtitleText !== '' ? $subtitleText : \Illuminate\Support\Str::limit($descPlain, 600);
     $summaryFull  = ($descPlain !== '' && $descPlain !== $summaryLead) ? $descPlain : '';
 
     // Datos rápidos (chips): duración, recojo, idioma y los chips destacados del admin (card_chips con acento).
@@ -326,56 +326,30 @@
 <link rel="preload" as="image" href="{{ $heroSrc }}" @if ($heroSrcset) imagesrcset="{{ $heroSrcset }}" imagesizes="{{ $heroSizes }}" @endif fetchpriority="high">
 @endpush
 
+@php
+    $f = $ficha ?? [];
+    $fichaExtras = array_values($f['extras'] ?? []);
+@endphp
+
 @push('head')
-{{-- Ficha rediseñada: CSS plano propio (no depende del build de Vite). Subir ?v= en cada cambio. --}}
-<link rel="stylesheet" href="{{ asset('css/ficha.css') }}?v=20261124c">
-<style>
-/* ── Flatpickr brand overrides ── */
-.flatpickr-day.selected,
-.flatpickr-day.selected:hover {
-    background: #15474B !important;
-    border-color: #15474B !important;
-}
-.flatpickr-day:hover,
-.flatpickr-day.prevMonthDay:hover,
-.flatpickr-day.nextMonthDay:hover {
-    background: #15474b22 !important;
-}
-.lvt-fp-foot { padding: 8px 12px 10px; border-top: 1px solid #e6e6e6; text-align: left; }
-.lvt-fp-foot p { margin: 0; font-size: 11.5px; line-height: 1.35; }
-.lvt-fp-foot__notice { color: #465e68; }
-.lvt-fp-foot__warn { color: #9a3412; font-weight: 600; margin-bottom: 6px !important; }
-.lvt-fp-foot__warn[hidden] { display: none; }
-.flatpickr-calendar { z-index: 1000; }
-.flatpickr-day.flatpickr-disabled,
-.flatpickr-day.flatpickr-disabled:hover {
-    color: #b0b0b0 !important;
-    text-decoration: line-through !important;
-    cursor: not-allowed !important;
-}
-</style>
-@endpush
-@push('head')
+{{-- Ficha final (28-nov-2026): CSS plano propio, todo bajo .fx (no depende del build de Vite). Subir ?v= en cada cambio. --}}
+<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261128i">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
 @endpush
 
 @push('scripts')
-{{-- Blocked-dates data injected from controller --}}
+{{-- Fechas bloqueadas, primer día reservable y horarios: todo calculado en el servidor (hora de Lima). --}}
 <script>
     window.LVT_BLOCKED_DATES    = @json($blockedDates ?? []);
     window.LVT_BLOCKED_WEEKDAYS = @json($blockedWeekdays ?? []);
-    // Primer día reservable, calculado en el reloj de LIMA por el servidor.
-    // Antes flatpickr hacía `new Date()` + 1 en el navegador: un visitante en
-    // Madrid y uno en Lima veían primeros días distintos para el mismo tour, y
-    // ninguno de los dos coincidía con lo que validaba el servidor (que corre
-    // en UTC). Ahora los tres miran el mismo calendario.
     window.LVT_MIN_DATE = @json($bookingMinDate);
-    // Horarios por fecha, mismo día y margen: calculados en servidor (hora de Lima).
     window.LVT_BOOKING = @json(($bookingAvailability ?? []) + [
-        // Reloj de Lima del servidor: el navegador NO calcula la salida con su propio huso.
         'lima_offset_min' => \Carbon\Carbon::now(\App\Support\BookingCalendar::timezone())->utcOffset(),
         'server_now_ms' => (int) round(microtime(true) * 1000),
     ]);
+    // Extras activos del tour ($ficha['extras']); [] = el tour no ofrece extras. El servidor recalcula el precio siempre.
+    window.LVT_EXTRAS = @json($fichaExtras, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+    window.LVT_PRICE = {{ (float) $tour->price }};
 </script>
 
 <script>
@@ -383,39 +357,19 @@
         Alpine.store('booking', {
             adults: 1,
             children: 0,
-            // Vacía a propósito (2026-08-27). Venía pre-rellenada con hoy+7, y
-            // como el campo se ve "ya elegido", mucha gente reservaba sin abrir
-            // el calendario: se llevaban una fecha que nadie escogió y que
-            // además NO se podía cambiar en el carrito. Un cliente que quería
-            // reservar para mañana terminaba con el 4 de septiembre.
-            date: '',
-            // Horario elegido ("HH:MM"); vacío si el tour tiene uno solo o ninguno propio.
-            slot: '',
+            date: '',   // vacía a propósito: la persona elige la fecha (ver historial 2026-08-27)
+            slot: '',   // "HH:MM"; vacío si el tour tiene un solo horario
             cfg: window.LVT_BOOKING || {},
-            loadedAt: Date.now(),
-            // ¿La salida elegida es en menos de N h (48)? Todo sale del servidor:
-            // offset de Lima + "ahora" del servidor (se corrige el desfase del reloj local).
-            fullPay() {
-                var c = this.cfg;
-                if (!this.date || c.lima_offset_min === undefined || c.server_now_ms === undefined) return false;
-                var t = String(this.slot || c.default_time || (c.slots && c.slots[0]) || '09:00').split(':');
-                var p = this.date.split('-');
-                var dep = Date.UTC(+p[0], +p[1] - 1, +p[2], +t[0] || 0, +t[1] || 0) - c.lima_offset_min * 60000;
-                var now = Date.now() + (c.server_now_ms - this.loadedAt);
-                return dep < now + (c.full_payment_hours || 48) * 3600000;
-            },
-            payLine() {
-                var f = window.LVT_FICHA || {}, c = this.cfg;
-                if (c.lima_offset_min === undefined) return f.pay_neutral || '';
-                return this.fullPay() ? (f.pay_full || '').replace(':hours', c.full_payment_hours || 48) : f.pay_flex;
-            },
-            // Horarios de la fecha elegida: HOY solo los que cumplen el margen (cfg.today_slots).
+            price: window.LVT_PRICE || 0,
+            maxPax: 15,
+            catalog: window.LVT_EXTRAS || [],
+            extras: {}, // id -> { selected, direction, date, time }
+            pax() { return (parseInt(this.adults, 10) || 0) + (parseInt(this.children, 10) || 0); },
             slotList() {
                 var c = this.cfg;
                 if (!c.slots || !c.slots.length) return [];
                 return (this.date && this.date === c.today) ? (c.today_slots || []) : c.slots;
             },
-            // Todos los horarios del tour (para pintar los botones) y cuáles se pueden elegir la fecha actual.
             slotsAll() { return (this.cfg.slots || []); },
             slotEnabled(s) { return this.slotList().indexOf(s) !== -1; },
             label(s) { return (this.cfg.labels || {})[s] || s; },
@@ -424,7 +378,63 @@
                 if (l.indexOf(this.slot) === -1) this.slot = (l.length === 1) ? l[0] : '';
             },
             sameDayNow() { return !!this.cfg.same_day && !!this.date && this.date === this.cfg.today; },
+            noSlotsToday() { return this.slotsAll().length > 1 && !!this.date && this.slotList().length === 0; },
+            // Total en vivo: SOLO ayuda visual. El precio real lo recalcula el servidor (ExtraPricing).
+            extraCost(e) {
+                var p = Number(e.price) || 0;
+                if (e.unit === 'per_vehicle') return p;
+                if (e.unit === 'per_adult') return p * (parseInt(this.adults, 10) || 0);
+                return p * this.pax();
+            },
+            selectedExtras() { var s = this; return this.catalog.filter(function (e) { return s.extras[e.id] && s.extras[e.id].selected; }); },
+            extrasTotal() { var s = this; return this.selectedExtras().reduce(function (a, e) { return a + s.extraCost(e); }, 0); },
+            total() { return this.pax() * this.price + this.extrasTotal(); },
+            money(n) { return 'US$' + (Number(n) || 0).toFixed(2); }
         });
+
+        // Ventana de extras: edita un borrador y solo "Guardar selección" lo pasa al store.
+        Alpine.data('lvtExtras', () => ({
+            draft: {},
+            err: '',
+            init() { this.draft = this.blank(); },
+            blank() {
+                var st = Alpine.store('booking');
+                var d = {};
+                st.catalog.forEach(function (e) {
+                    var cur = st.extras[e.id];
+                    d[e.id] = cur ? Object.assign({}, cur) : {
+                        selected: false,
+                        direction: (e.directions && e.directions[0]) ? e.directions[0].value : '',
+                        date: st.date || '',
+                        time: ''
+                    };
+                });
+                return d;
+            },
+            openDlg() {
+                this.draft = this.blank();
+                this.err = '';
+                this.$refs.dlg.showModal();
+            },
+            closeDlg() { this.$refs.dlg.close(); },
+            draftTotal() {
+                var st = Alpine.store('booking'), d = this.draft;
+                return st.catalog.reduce(function (a, e) { return a + ((d[e.id] && d[e.id].selected) ? st.extraCost(e) : 0); }, 0);
+            },
+            save() {
+                var st = Alpine.store('booking'), d = this.draft, ok = true;
+                st.catalog.forEach(function (e) {
+                    var x = d[e.id];
+                    if (x && x.selected && e.requires_transfer && (!x.date || !x.time || !x.direction)) ok = false;
+                });
+                if (!ok) { this.err = @json(__('ficha_final.extras.incomplete')); return; }
+                var next = {};
+                st.catalog.forEach(function (e) { if (d[e.id] && d[e.id].selected) next[e.id] = Object.assign({}, d[e.id]); });
+                st.extras = next;
+                this.err = '';
+                this.closeDlg();
+            }
+        }));
     });
 </script>
 @endpush
@@ -441,7 +451,6 @@
 (function () {
     function initFlatpickr() {
         if (typeof flatpickr === 'undefined') {
-            // Retry until the deferred script has loaded
             setTimeout(initFlatpickr, 80);
             return;
         }
@@ -455,10 +464,6 @@
 
         var blockedDates    = window.LVT_BLOCKED_DATES    || [];
         var blockedWeekdays = window.LVT_BLOCKED_WEEKDAYS || [];
-
-        // 'YYYY-MM-DD' del servidor (hora de Lima). Se pasa como string y no
-        // como Date para que el navegador no lo reinterprete en su propio huso
-        // y termine adelantando o atrasando un día el primer hueco libre.
         var minDate = window.LVT_MIN_DATE || null;
 
         @if($fpLocale !== 'en')
@@ -467,10 +472,6 @@
         var locale = flatpickr.l10ns.default;
         @endif
 
-        // Escribe la fecha elegida en TODOS los campos ocultos travel_date de
-        // forma directa (sin depender del ciclo reactivo de Alpine, que puede
-        // no haber refrescado el :value del <input hidden> en el momento del
-        // submit). Esto blinda la fecha que realmente viaja al servidor.
         function syncTravelDate(dateStr) {
             if (!dateStr) return;
             if (typeof Alpine !== 'undefined' && Alpine.store('booking')) {
@@ -483,30 +484,20 @@
 
         var config = {
             minDate:    minDate,
-            dateFormat: 'Y-m-d',          // valor ISO que viaja al servidor
-            altInput:   true,             // lo que ve la persona: fecha legible y localizada
+            dateFormat: 'Y-m-d',
+            altInput:   true,
             altFormat:  @json(__('ficha.date_alt_format')),
-            altInputClass: 'fi-date lvt-date-input',
+            // "date has-date": mismo campo que el diseño (altura 44px, 16px, icono de calendario a la derecha).
+            altInputClass: 'date has-date lvt-date-input',
             locale:     locale,
-            // Forzar el calendario propio de flatpickr también en móvil. El
-            // input nativo de iOS/Android (mobileInput) desincronizaba la fecha
-            // seleccionada con el campo enviado; el calendario propio usa la
-            // misma ruta verificada del escritorio.
             disableMobile: true,
             disable: [
-                // Specific blocked dates
                 ...blockedDates,
-                // Recurring weekdays
-                function (date) {
-                    return blockedWeekdays.includes(date.getDay());
-                }
+                function (date) { return blockedWeekdays.includes(date.getDay()); }
             ],
-            onChange: function (selectedDates, dateStr) {
-                syncTravelDate(dateStr);
-            },
+            onChange: function (selectedDates, dateStr) { syncTravelDate(dateStr); },
             onValueUpdate: function (selectedDates, dateStr, fp) { lowerAlt(fp); },
             onReady: function (selectedDates, dateStr, fp) {
-                // El campo visible pasa a ser el altInput: hereda id (label for), ayuda y marca de reserva.
                 var orig = fp.input, alt = fp.altInput;
                 if (alt) {
                     alt.id = orig.id; orig.removeAttribute('id');
@@ -526,7 +517,6 @@
             return blockedDates.includes(y + '-' + m + '-' + d) || blockedWeekdays.includes(date.getDay());
         }
 
-        // es/pt: el mes va en minúscula ("26 de noviembre de 2026"); el locale de flatpickr lo trae capitalizado.
         function lowerAlt(fp) {
             if (fp && fp.altInput && /^(es|pt)/.test(document.documentElement.lang || '')) {
                 fp.altInput.value = fp.altInput.value.toLocaleLowerCase(document.documentElement.lang);
@@ -544,9 +534,6 @@
             return d;
         }
 
-        // Pie dentro del calendario: el aviso de salida/anticipación queda
-        // visible con el calendario abierto (antes lo tapaba) y aquí mismo se
-        // explica por qué un día tachado no se puede elegir.
         function buildCalendarFooter(fp) {
             var foot = document.createElement('div');
             foot.className = 'lvt-fp-foot';
@@ -564,10 +551,7 @@
 
             fp.calendarContainer.addEventListener('click', function (e) {
                 var day = e.target.closest ? e.target.closest('.flatpickr-day.flatpickr-disabled') : null;
-                if (!day || !day.dateObj) {
-                    warn.hidden = true;
-                    return;
-                }
+                if (!day || !day.dateObj) { warn.hidden = true; return; }
                 var first = flatpickr.formatDate(firstAvailable(), 'l j F', locale);
                 var early = minDate && day.dateObj < parseYmd(minDate);
                 warn.textContent = (early ? MSG.early : MSG.blocked) + ' ' + MSG.first.replace(':date', first);
@@ -575,30 +559,13 @@
             }, true);
         }
 
-        // Initialize on both booking date inputs (mobile + desktop)
         document.querySelectorAll('[data-booking-date]').forEach(function (el) {
-            var initialDate = (typeof Alpine !== 'undefined')
-                ? Alpine.store('booking').date
-                : el.value;
-
-            // Sin fecha elegida NO se pone defaultDate. Con `|| tomorrow` el
-            // campo volvía a quedar relleno solo, y con hoy+7 el calendario
-            // abría directamente en el mes siguiente: quien quería reservar
-            // para mañana tenía que retroceder un mes para encontrarlo.
-            if (initialDate) {
-                config.defaultDate = initialDate;
-            } else {
-                delete config.defaultDate;
-            }
-
+            var initialDate = (typeof Alpine !== 'undefined') ? Alpine.store('booking').date : el.value;
+            if (initialDate) { config.defaultDate = initialDate; } else { delete config.defaultDate; }
             flatpickr(el, config);
         });
     }
-    // Envío del formulario de reserva (botón "Añadir al carrito"):
-    //  1) sin fecha  -> no se envía; se lleva al calendario con un aviso.
-    //  2) sin horario (el tour tiene varios) -> no se envía; aviso junto a los horarios.
-    //  3) todo listo -> POST por fetch (JSON) y se abre el cajón del carrito sin salir de la ficha.
-    //     Si el fetch falla por red/servidor, cae al envío normal del formulario (va a /carrito).
+
     function lvtMsg(box, flag, text, afterEl) {
         if (!box) return;
         var old = box.querySelector('[' + flag + ']');
@@ -608,11 +575,8 @@
         msg.setAttribute('role', 'alert');
         msg.className = 'fi-error';
         msg.textContent = text;
-        if (afterEl && afterEl.parentNode === box) {
-            afterEl.insertAdjacentElement('afterend', msg);
-        } else {
-            box.appendChild(msg);
-        }
+        if (afterEl && afterEl.parentNode === box) { afterEl.insertAdjacentElement('afterend', msg); }
+        else { box.appendChild(msg); }
     }
 
     function lvtCsrf() {
@@ -665,10 +629,9 @@
             }
 
             // 3) enviar por fetch (sin recargar); el servidor valida igual que siempre.
-            if (!window.fetch || !window.FormData) return; // envío normal
+            if (!window.fetch || !window.FormData) return;
             e.preventDefault();
             showBookError('');
-            // Para devolver el foco al cerrar el cajón (el botón se deshabilita mientras envía y el foco se pierde).
             window.__lvtCartOpener = e.submitter || btn || document.activeElement;
             var label = btn ? btn.querySelector('.fi-cta__label') : null;
             var labelText = label ? label.textContent : '';
@@ -685,10 +648,10 @@
                 if (btn) { btn.disabled = false; if (label) { label.textContent = labelText; } }
                 if (r.res.ok && r.data && r.data.success) {
                     if (typeof window.lvtTrack === 'function' && window.__lvtTourItem) {
-                        var qty = store ? (parseInt(store.adults, 10) || 1) + (parseInt(store.children, 10) || 0) : 1;
+                        var qty = store ? store.pax() || 1 : 1;
                         window.lvtTrack('add_to_cart', {
                             currency: 'USD',
-                            value: window.__lvtTourItem.price * qty,
+                            value: store ? store.total() : window.__lvtTourItem.price * qty,
                             items: [Object.assign({}, window.__lvtTourItem, { quantity: qty })]
                         }, { fb: 'AddToCart' });
                     }
@@ -704,14 +667,13 @@
                     showBookError(msgs.join(' ') || I18N.add_error);
                     return;
                 }
-                form.submit(); // fallo inesperado: envío clásico
+                form.submit();
             }).catch(function () {
                 if (btn) { btn.disabled = false; if (label) { label.textContent = labelText; } }
                 form.submit();
             });
         });
 
-        // Al elegir fecha u horario se limpian los avisos.
         document.addEventListener('change', function (e) {
             if (e.target.hasAttribute && e.target.hasAttribute('data-booking-date')) {
                 document.querySelectorAll('[data-date-required]').forEach(function (n) { n.remove(); });
@@ -725,8 +687,6 @@
         });
     }
 
-    // El servidor rechazó la fecha (redirect back): llevar la vista al aviso del
-    // calendario visible. Salto instantáneo.
     function revealServerDateError() {
         var err = [...document.querySelectorAll('[data-date-server-error]')]
             .find(function (n) { return n.offsetParent !== null; });
@@ -735,16 +695,11 @@
         err.scrollIntoView({ block: 'center', behavior: 'instant' });
     }
 
-    // Wait for DOM + Alpine to be ready
     document.addEventListener('DOMContentLoaded', function () {
         guardEmptyDate();
         revealServerDateError();
-
-        if (typeof Alpine !== 'undefined') {
-            initFlatpickr();
-        } else {
-            document.addEventListener('alpine:init', initFlatpickr);
-        }
+        if (typeof Alpine !== 'undefined') { initFlatpickr(); }
+        else { document.addEventListener('alpine:init', initFlatpickr); }
     });
 }());
 </script>
@@ -752,60 +707,35 @@
 
 @if ($showPickup)
 @push('scripts')
-{{-- Zonas de recogida — datos inyectados desde el servidor, sin exponer más que lat/lng/radio/tipo --}}
+{{-- Zonas de recogida (opcional: Ajustes). Solo lat/lng/radio/tipo salen al navegador. --}}
 <script>
     window.LVT_PICKUP_ZONES = @json($pickupZones);
 </script>
 <script>
 (function () {
-    // Dibuja los círculos de cobertura en el mapa de la ficha (#fi-pickup-map).
     function renderPickupMaps() {
         var zones = window.LVT_PICKUP_ZONES || [];
-        var ids = ['fi-pickup-map'];
-
-        ids.forEach(function (id) {
-            var el = document.getElementById(id);
-            if (!el) return;
-
-            var map = new google.maps.Map(el, { center: { lat: -12.09, lng: -77.03 }, zoom: 12 });
-            var bounds = new google.maps.LatLngBounds();
-            var any = false;
-
-            zones.forEach(function (zone) {
-                var center = { lat: zone.lat, lng: zone.lng };
-                any = true;
-                bounds.extend(center);
-
-                new google.maps.Marker({ position: center, map: map, title: zone.label || '' });
-                new google.maps.Circle({
-                    map: map,
-                    center: center,
-                    radius: (zone.radius_km || 2) * 1000,
-                    strokeColor: '#d96b33',
-                    strokeOpacity: 0.8,
-                    strokeWeight: 1.5,
-                    fillColor: '#d96b33',
-                    fillOpacity: 0.12,
-                });
-            });
-
-            if (any) map.fitBounds(bounds);
+        var el = document.getElementById('fi-pickup-map');
+        if (!el) return;
+        var map = new google.maps.Map(el, { center: { lat: -12.09, lng: -77.03 }, zoom: 12 });
+        var bounds = new google.maps.LatLngBounds();
+        var any = false;
+        zones.forEach(function (zone) {
+            var center = { lat: zone.lat, lng: zone.lng };
+            any = true;
+            bounds.extend(center);
+            new google.maps.Marker({ position: center, map: map, title: zone.label || '' });
+            new google.maps.Circle({ map: map, center: center, radius: (zone.radius_km || 2) * 1000, strokeColor: '#d96b33', strokeOpacity: 0.8, strokeWeight: 1.5, fillColor: '#d96b33', fillOpacity: 0.12 });
         });
+        if (any) map.fitBounds(bounds);
     }
-
     window.__lvtPickupMapsReady = renderPickupMaps;
-
-    if (window.google && window.google.maps) {
-        renderPickupMaps();
-        return;
-    }
-
+    if (window.google && window.google.maps) { renderPickupMaps(); return; }
     if (!document.getElementById('lvt-gmaps-sdk')) {
         var s = document.createElement('script');
         s.id = 'lvt-gmaps-sdk';
         s.src = 'https://maps.googleapis.com/maps/api/js?key={{ $pickupMapsKey }}&loading=async&callback=__lvtPickupMapsReady';
-        s.async = true;
-        s.defer = true;
+        s.async = true; s.defer = true;
         document.head.appendChild(s);
     } else {
         document.getElementById('lvt-gmaps-sdk').addEventListener('load', renderPickupMaps);
@@ -816,17 +746,12 @@
 @endif
 
 @push('scripts')
-{{-- Textos para JS, cajón del carrito y eventos de analítica (view_item; add_to_cart se dispara al añadir por fetch). --}}
+{{-- Textos para JS, cajón del carrito y analítica (view_item; add_to_cart se dispara al añadir por fetch). --}}
 <script>
     window.LVT_FICHA = {
-        one: @json(__('ficha.traveler_one')),
-        other: @json(__('ficha.traveler_other')),
         slot_required: @json(__('ficha.slot_required')),
         add_error: @json(__('ficha.add_error')),
-        adding: @json(__('ficha.adding')),
-        pay_flex: @json(__('ui.tour_flex_pay_line')),
-        pay_full: @json(__('ficha.pay_full_line')),
-        pay_neutral: @json(__('ficha.pay_neutral_line'))
+        adding: @json(__('ficha.adding'))
     };
     window.__lvtTourItem = {
         item_id: @json((string) $tour->id),
@@ -845,6 +770,7 @@
             };
             var TXT = {
                 travelers: @json(__('ficha.cart_travelers')),
+                adults_children: @json(__('ficha_final.cart.adults_children')),
                 no_date: @json(__('ficha.cart_no_date')),
                 change_slot: @json(__('ficha.cart_slot_change')),
                 error: @json(__('ficha.cart_error'))
@@ -860,7 +786,6 @@
                 i18n: TXT,
                 init: function () {
                     var self = this;
-                    // El botón del carrito del encabezado abre este cajón (sigue siendo un enlace a /carrito sin JS).
                     var hb = document.querySelector('.site-header__cart-btn');
                     if (hb) {
                         hb.addEventListener('click', function (e) {
@@ -870,7 +795,6 @@
                             self.load();
                         });
                     }
-                    // Trampa de foco mientras está abierto.
                     document.addEventListener('keydown', function (e) {
                         if (!self.open || e.key !== 'Tab') return;
                         var f = self.$refs.panel.querySelectorAll('button:not(:disabled), a[href], select');
@@ -881,6 +805,16 @@
                     });
                 },
                 money: function (n) { return 'US$' + (Number(n) || 0).toFixed(2); },
+                paxText: function (row) {
+                    if (Number(row.children) > 0) {
+                        return TXT.adults_children.replace(':adults', row.adults).replace(':children', row.children);
+                    }
+                    return TXT.travelers.replace(':count', row.quantity);
+                },
+                extraDetail: function (x) {
+                    var d = x.details || {};
+                    return [d.direction_label, d.date, d.time].filter(Boolean).join(' · ');
+                },
                 show: function (cart) {
                     if (cart) this.cart = cart;
                     var ae = document.activeElement;
@@ -931,7 +865,7 @@
                         adults: row.adults, children: row.children, departure_slot: value
                     }).then(function (d) {
                         if (d && d.cart) { self.cart = d.cart; }
-                        else { self.cart = Object.assign({}, self.cart, { items: self.cart.items.slice() }); } // revierte el <select> al valor real
+                        else { self.cart = Object.assign({}, self.cart, { items: self.cart.items.slice() }); }
                     });
                 },
                 askClear: function () {
@@ -972,443 +906,712 @@
 </script>
 @endpush
 
+@push('scripts')
+{{-- Interacciones de la ficha final (JS plano): galería/lightbox, "Leer más", itinerario completo, filtros de reseñas, barra móvil. --}}
+<script>
+(function () {
+    function $(id) { return document.getElementById(id); }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        // ── Galería: la foto grande cambia con las miniaturas; "Ver las N fotos" abre la ventana ──
+        var photos = (window.__lvtGallery || []).map(function (src, i) { return { src: src, alt: (window.__lvtAlts || [])[i] || '' }; });
+        var heroImg = $('mainPhoto'), heroSrc0 = heroImg ? heroImg.getAttribute('src') : '', heroSet0 = heroImg ? heroImg.getAttribute('srcset') : null;
+        var cur = 0;
+        var modal = $('photoModal');
+        var counterTpl = @json(__('ficha_final.photo_counter'));
+        function fmtCounter(n) { return counterTpl.replace(':current', n + 1).replace(':total', photos.length); }
+        function show(n) {
+            if (!photos.length) return;
+            cur = (n + photos.length) % photos.length;
+            if (heroImg) {
+                if (cur === 0) { heroImg.src = heroSrc0; if (heroSet0) heroImg.setAttribute('srcset', heroSet0); }
+                else { heroImg.removeAttribute('srcset'); heroImg.src = photos[cur].src; }
+                heroImg.alt = photos[cur].alt;
+            }
+            var cnt = $('photoCount'); if (cnt) cnt.textContent = fmtCounter(cur);
+            document.querySelectorAll('.fx [data-image]').forEach(function (b) { b.classList.toggle('active', Number(b.dataset.image) === cur); });
+        }
+        function fillModal() {
+            var big = $('largePhoto'); if (!big || !photos.length) return;
+            big.src = photos[cur].src; big.alt = photos[cur].alt;
+            var cap = $('photoCaption'); if (cap) cap.textContent = fmtCounter(cur) + (photos[cur].alt ? ' · ' + photos[cur].alt : '');
+        }
+        function step(d) { show(cur + d); fillModal(); }
+        document.querySelectorAll('.fx [data-image]').forEach(function (b) { b.addEventListener('click', function () { show(Number(b.dataset.image)); }); });
+        var hero = $('heroPhoto');
+        if (hero && modal) {
+            hero.addEventListener('click', function () { modal.showModal(); fillModal(); });
+            $('photoClose').addEventListener('click', function () { modal.close(); });
+            modal.addEventListener('click', function (e) { if (e.target === modal) modal.close(); });
+            var pv = $('photoPrev'), nx = $('photoNext');
+            if (pv) pv.addEventListener('click', function () { step(-1); });
+            if (nx) nx.addEventListener('click', function () { step(1); });
+            modal.addEventListener('keydown', function (e) {
+                var d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+                if (d) { e.preventDefault(); step(d); }
+            });
+        }
+
+        // ── "Leer más" por parada ──
+        var tr = { more: @json(__('ficha_final.itinerary.read_more')), less: @json(__('ficha_final.itinerary.read_less')) };
+        document.querySelectorAll('.fx .timeline button.stop-reading').forEach(function (button) {
+            var detail = $(button.getAttribute('aria-controls'));
+            var label = button.querySelector('.stop-reading-text');
+            if (!detail) return;
+            button.addEventListener('click', function () {
+                var expanded = detail.hidden;
+                detail.hidden = !expanded;
+                button.setAttribute('aria-expanded', String(expanded));
+                label.textContent = expanded ? tr.less : tr.more;
+                if (!expanded && button.getBoundingClientRect().top < 0) button.scrollIntoView({ block: 'nearest' });
+            });
+        });
+
+        // ── Ver itinerario completo ──
+        var moreBtn = $('moreStops');
+        if (moreBtn) {
+            var labels = { full: @json(__('ficha_final.itinerary.full')), less: @json(__('ficha_final.itinerary.less')) };
+            moreBtn.addEventListener('click', function () {
+                var expand = moreBtn.getAttribute('aria-expanded') === 'false';
+                document.querySelectorAll('.fx [data-extra-stop]').forEach(function (s) { s.hidden = !expand; });
+                moreBtn.setAttribute('aria-expanded', String(expand));
+                moreBtn.textContent = expand ? labels.less : labels.full;
+            });
+        }
+
+        // ── Reseñas: filtros + foto ampliada ──
+        var filters = document.querySelectorAll('.fx [data-ref-filter]');
+        var cards = Array.prototype.slice.call(document.querySelectorAll('.fx [data-review-tags]'));
+        var emptyMsg = $('refReviewEmpty');
+        filters.forEach(function (button) {
+            button.addEventListener('click', function () {
+                var f = button.dataset.refFilter;
+                cards.forEach(function (c) { c.hidden = f !== '*' && c.dataset.reviewTags.split('|').indexOf(f) === -1; });
+                if (emptyMsg) emptyMsg.hidden = cards.some(function (c) { return !c.hidden; });
+                filters.forEach(function (i) { i.setAttribute('aria-pressed', String(i === button)); });
+            });
+        });
+        var rd = $('refPhotoDialog');
+        if (rd) {
+            rd.querySelector('button').addEventListener('click', function () { rd.close(); });
+            rd.addEventListener('click', function (e) { if (e.target === rd) rd.close(); });
+            document.querySelectorAll('.fx [data-ref-photo]').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    var ph = button.querySelector('img'), pr = rd.querySelector('img');
+                    pr.src = button.dataset.full || ph.src; pr.alt = ph.alt;
+                    rd.showModal();
+                });
+            });
+        }
+
+        // ── Barra fija móvil: "Ver fechas" lleva a la tarjeta de reserva y se oculta cuando ya está a la vista ──
+        var bar = document.querySelector('.fx .sticky'), target = $('reserva');
+        if (bar && target) {
+            var mq = window.matchMedia('(max-width: 740px)');
+            document.documentElement.classList.add('has-resbar');
+            var syncH = function (on) {
+                document.documentElement.style.setProperty('--sticky-bar-h', (on && mq.matches) ? bar.offsetHeight + 'px' : '0px');
+            };
+            var setOn = function (on) { bar.classList.toggle('is-off', !on); bar.setAttribute('aria-hidden', on ? 'false' : 'true'); syncH(on); };
+            setOn(true);
+            if ('IntersectionObserver' in window) {
+                new IntersectionObserver(function (entries) {
+                    var e = entries[0];
+                    setOn(!(e.intersectionRect.height > window.innerHeight * 0.45));
+                }, { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] }).observe(target);
+            }
+            mq.addEventListener('change', function () { syncH(!bar.classList.contains('is-off')); });
+            $('stickyCTA').addEventListener('click', function () {
+                var header = document.querySelector('.site-header');
+                var hh = header && getComputedStyle(header).position !== 'static' ? header.offsetHeight : 0;
+                var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - hh - 8, behavior: reduce ? 'auto' : 'smooth' });
+                setTimeout(function () { var d = target.querySelector('[data-booking-date-alt], [data-booking-date]:not([type=hidden])'); if (d) d.focus({ preventScroll: true }); }, reduce ? 0 : 600);
+            });
+        }
+    });
+}());
+</script>
+@endpush
+
 @section('content')
+@php
+    // ── Variables de la ficha final ($f = contrato de datos App\Support\TourFichaData) ──
+    $ico = [
+        'pin'     => '<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+        'ticket'  => '<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4Z"/><path d="M13 7v2m0 2v2m0 2v2"/>',
+        'clock'   => '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>',
+        'route'   => '<circle cx="5" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 6h9a3 3 0 0 1 0 6H8a3 3 0 0 0 0 6h9"/>',
+        'help'    => '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5M12 16.5v.01"/>',
+    ];
+    $quickIcon = ['recojo' => 'pin', 'incluye' => 'ticket', 'reserva' => 'clock', 'itinerario' => 'route', 'preguntas' => 'help'];
+    $quick     = array_values($f['quick_access'] ?? []);
+    $diff      = $f['difficulty'] ?? null;
+    $stops     = array_values($f['itinerary'] ?? []);
+    $pk        = $f['pickup'] ?? null;
+    $incs      = array_values($f['includes'] ?? []);
+    $excs      = array_values($f['excludes'] ?? []);
+    $faqs      = array_values($f['faqs'] ?? []);
+    $rv        = $f['reviews'] ?? ['total' => 0, 'items' => [], 'filters' => []];
+    $waUrl     = $f['whatsapp_url'] ?? null;
+    $cancel    = $f['cancellation'] ?? ['free' => false, 'policy_url' => null];
+    $extrasCat = $fichaExtras;
+    $regionName = $tour->region ? ($tour->region->{'name_' . $locale} ?: $tour->region->name_es) : null;
+    $regionSlug = $tour->region?->slug;
+    $catUrl = in_array($regionSlug, ['lima', 'ica', 'cusco'], true)
+        ? route('tours.category', ['locale' => $locale, 'categoria' => $regionSlug])
+        : route('tours.index', ['locale' => $locale]);
+    // Línea bajo el precio: primeros ítems de "Incluye" mientras quepan en una línea.
+    $incParts = [];
+    foreach ($incs as $ii) {
+        if ($incParts && mb_strlen(implode(', ', array_merge($incParts, [$ii])), 'UTF-8') > 56) { break; }
+        $incParts[] = $ii;
+    }
+    $incLine = $incParts ? \Illuminate\Support\Str::limit(implode(', ', $incParts), 60) : '';
+    $dailyOk = empty($blockedWeekdays ?? []);
+
+    // H1: las dos últimas palabras no se parten (evita una palabra huérfana en la última línea).
+    $tWords = preg_split('/\s+/u', trim($titleDisplay));
+    $tTail = ''; $tHead = $titleDisplay;
+    if (count($tWords) >= 3) {
+        $last2 = implode(' ', array_slice($tWords, -2));
+        if (mb_strlen($last2, 'UTF-8') <= 24) { $tTail = $last2; $tHead = implode(' ', array_slice($tWords, 0, -2)); }
+    }
+
+    $nPhotos = count($galleryUrls);
+    $galleryMods = $nPhotos <= 1 ? ' gallery--solo' : ($nPhotos === 2 ? ' gallery--duo' : '');
+
+    // Enlace de WhatsApp dentro de un párrafo del admin ("consúltanos por WhatsApp"): se escapa todo y solo se enlaza esa frase.
+    $linkWa = function (string $text, ?string $url) {
+        $esc = e($text);
+        if ($url) {
+            $re = '/((?:cons[uú]ltanos|consulta|escr[ií]benos|ask us|contact us|message us|consulte-nos|fale conosco|escreva)[^.,;]{0,24}?WhatsApp)/iu';
+            $esc = preg_replace($re, '<a href="' . e($url) . '" target="_blank" rel="noopener noreferrer">$1</a>', $esc, 1);
+        }
+        return nl2br($esc);
+    };
+    $starLabel = fn (int $n) => $n === 1 ? __('ficha_final.reviews.star_1') : __('ficha_final.reviews.stars_n', ['n' => $n]);
+    $reviewCountLabel = $reviewsCount === 1 ? __('ficha_final.rating_link') : __('ficha_final.rating_link_plural');
+@endphp
 <script>
     window.__lvtGallery = {!! json_encode($galleryUrls, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) !!};
     window.__lvtAlts    = {!! json_encode($galleryAlts, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) !!};
-    window.__lvtPrice   = {{ (float) $tour->price }};
 </script>
 
-<div class="fi-page"
-     x-data="{
-         gallery: window.__lvtGallery || [],
-         alts: window.__lvtAlts || [],
-         active: 0,
-         lb: false,
-         opener: null,
-         openLb(i, el) { if (i !== undefined) this.active = i; this.opener = el || null; this.lb = true; document.body.style.overflow = 'hidden'; document.documentElement.classList.add('fi-modal'); this.$nextTick(() => this.$refs.lbClose && this.$refs.lbClose.focus()); },
-         closeLb() { this.lb = false; document.body.style.overflow = ''; document.documentElement.classList.remove('fi-modal'); if (this.opener) { this.opener.focus(); } },
-         prev() { this.active = (this.active - 1 + this.gallery.length) % this.gallery.length; },
-         next() { this.active = (this.active + 1) % this.gallery.length; }
-     }"
-     @keydown.escape.window="lb && closeLb()"
-     @keydown.arrow-left.window="lb && prev()"
-     @keydown.arrow-right.window="lb && next()">
-<div class="fi">
+<div class="fx" x-data>
+<div class="fx-main">
 
     {{-- Migas --}}
-    <nav class="fi-crumb" aria-label="Breadcrumb">
+    <nav class="crumb" aria-label="Breadcrumb">
         <a href="{{ route('home', ['locale' => $locale]) }}">{{ __('ui.home') }}</a>
         <span aria-hidden="true">›</span>
-        <a href="{{ route('tours.index', ['locale' => $locale]) }}">Tours</a>
+        @if ($regionName)
+            <a href="{{ $catUrl }}">{{ __('ficha_final.crumb_region', ['region' => $regionName]) }}</a>
+        @else
+            <a href="{{ $catUrl }}">Tours</a>
+        @endif
         <span aria-hidden="true">›</span>
         <span aria-current="page">{{ \Illuminate\Support\Str::limit($titleDisplay, 55) }}</span>
     </nav>
 
-    {{-- Título + rating --}}
-    <div class="fi-top">
-        <h1 class="fi-title">{{ $titleDisplay }}</h1>
-        @if ($tourRating !== null)
-        <a class="fi-rating" href="#resenas">
-            <span class="fi-stars" role="img" aria-label="{{ __('ficha.rating_stars', ['rating' => $ratingText]) }}">{{ $starsGlyph($starsFilled) }}</span>
-            <b>{{ $ratingText }}</b>
-            <span class="fi-rating__count">{{ $reviewsLabel }}</span>
-        </a>
-        @endif
-    </div>
+    <div class="tour-top"><h1 class="tour-heading">{{ $tHead }}@if ($tTail !== '') <span>{{ $tTail }}</span>@endif</h1></div>
 
-    <div class="fi-hero">
-        <div class="fi-visual">
+    <div class="hero-layout">
+        <div class="visual-left">
 
-            {{-- Galería --}}
-            <div class="fi-gallery {{ $galleryClass }}" role="group" aria-label="{{ __('ficha.photos_aria') }}">
-                <button type="button" class="fi-photo" @click="openLb(active, $el)" aria-label="{{ __('ficha.open_photo') }}">
-                    {{-- Imagen principal = candidata LCP (preload en <head>, mismas srcset/sizes). --}}
-                    <img src="{{ $heroSrc }}"
+            {{-- Galería: foto principal + 2 miniaturas --}}
+            <div class="gallery{{ $galleryMods }}" role="group" aria-label="{{ __('ficha.photos_aria') }}">
+                <button type="button" class="hero-photo" id="heroPhoto" aria-haspopup="dialog" aria-label="{{ $nPhotos > 1 ? __('ficha_final.open_gallery', ['n' => $nPhotos]) : __('ficha.open_photo') }}">
+                    <img id="mainPhoto" src="{{ $heroSrc }}"
                          @if ($heroSrcset) srcset="{{ $heroSrcset }}" @endif
                          sizes="{{ $heroSizes }}"
-                         :src="active === 0 ? @js($heroSrc) : gallery[active]"
-                         :srcset="active === 0 ? @js((string) $heroSrcset) : ''"
-                         :alt="alts[active] || @js($tour->title)"
-                         alt="{{ $tour->title }}"
+                         alt="{{ $photoAlt(0) }}"
                          width="900" height="600"
                          loading="eager" fetchpriority="high" decoding="async"
                          onerror="this.onerror=null;this.removeAttribute('srcset');this.src='{{ asset('assets/banners/banner-hero.jpg') }}'">
-                    @if ($totalImgs > 1)
-                    <span class="fi-photo__count" aria-hidden="true"><span x-text="active + 1">1</span> / {{ $totalImgs }}</span>
-                    @endif
-                    <span class="fi-photo__zoom">{{ __('ficha.view_photos') }} ⤢</span>
+                    @if ($nPhotos > 1)<span class="photo-counter" id="photoCount" aria-hidden="true">{{ __('ficha_final.photo_counter', ['current' => 1, 'total' => $nPhotos]) }}</span>@endif
+                    <span class="photo-zoom">{{ $nPhotos > 1 ? __('ficha_final.view_n_photos', ['n' => $nPhotos]) : __('ficha_final.view_one_photo') }} ⤢</span>
                 </button>
                 @foreach ($minis as $mi => $m)
-                <button type="button" class="fi-mini" :class="{ 'is-active': active === {{ $mi }} }" @click="active = {{ $mi }}" aria-label="{{ __('ficha.view_photo_n', ['n' => $mi + 1]) }}">
+                <button type="button" class="mini-photo" data-image="{{ $mi }}" aria-label="{{ __('ficha.view_photo_n', ['n' => $mi + 1]) }}">
                     <img src="{{ $m['src'] }}" @if ($m['srcset']) srcset="{{ $m['srcset'] }}" sizes="{{ $m['sizes'] }}" @endif alt="{{ $photoAlt($mi) }}" width="320" height="300" loading="lazy" decoding="async">
                 </button>
                 @endforeach
             </div>
 
+            @if ($tourRating !== null || count($quick) > 0)
+            <div class="gallery-info">
+                @if ($tourRating !== null)
+                <a class="review-link rating-strip" href="#resenas">
+                    <span class="stars" role="img" aria-label="{{ __('ficha.rating_stars', ['rating' => $ratingText]) }}">{{ $starsGlyph($starsFilled) }}</span><b>{{ $ratingText }}</b><span class="review-count">{{ $reviewsCount }} {{ $reviewCountLabel }}</span><span class="review-arrow" aria-hidden="true">→</span>
+                </a>
+                @endif
+                @if (count($quick) > 0)
+                <div class="tour-facts" aria-label="{{ __('ficha_final.quick_aria') }}" style="grid-template-columns:repeat({{ count($quick) }},minmax(0,1fr))">
+                    @foreach ($quick as $qa)
+                    <a href="{{ $qa['anchor'] }}"><strong><svg class="tour-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $ico[$quickIcon[$qa['target']] ?? 'clock'] !!}</svg>{{ $qa['label'] }}</strong>@if (! empty($qa['detail']))<small>{{ $qa['detail'] }} ↘</small>@endif</a>
+                    @endforeach
+                </div>
+                @endif
+            </div>
+            @endif
+
             {{-- ¿Por qué reservar este tour? --}}
-            @if ($summaryLead !== '' || count($facts) > 0)
-            <section class="fi-summary" aria-labelledby="fi-why">
-                <h2 id="fi-why">{{ __('ficha.why_title') }}</h2>
-                @if ($summaryLead !== '')<p class="fi-summary__lead">{{ $summaryLead }}</p>@endif
+            @if ($summaryLead !== '' || $summaryFull !== '')
+            <section class="summary" aria-labelledby="why">
+                <h2 id="why">{{ __('ficha.why_title') }}</h2>
+                @if ($summaryLead !== '')<p>{{ $summaryLead }}</p>@endif
                 @if ($summaryFull !== '')
-                <details class="fi-summary__more">
+                <details class="summary-more">
                     <summary>{{ __('ficha.read_full') }}</summary>
                     <div>{!! nl2br(e($summaryFull)) !!}</div>
                 </details>
                 @endif
-                @if (count($facts) > 0)
-                <ul class="fi-facts">
-                    @foreach ($facts as $f)
-                        <li>
-                        @if ($f['href'])
-                            <a class="fi-fact" href="{{ $f['href'] }}">@if ($f['icon'])<span aria-hidden="true">{{ $f['icon'] }}</span>@endif{{ $f['text'] }}</a>
-                        @else
-                            <span class="fi-fact">@if ($f['icon'])<span aria-hidden="true">{{ $f['icon'] }}</span>@endif{{ $f['text'] }}</span>
-                        @endif
-                        </li>
-                    @endforeach
-                </ul>
+                @if (count($stops) > 0 || count($faqs) > 0)
+                <nav class="jump-links" aria-label="{{ __('ficha_final.jump_aria') }}">
+                    @if (count($stops) > 0)<a href="#itinerario">{{ __('ficha_final.jump_itinerary') }} ↓</a>@endif
+                    @if (count($faqs) > 0)<a href="#preguntas">{{ __('ficha_final.jump_faq') }} ↓</a>@endif
+                </nav>
                 @endif
             </section>
             @endif
         </div>
 
-        {{-- Elige tu salida --}}
-        <aside class="fi-book" id="seccion-reserva" aria-label="{{ __('ficha.book_title') }}"
-               x-data="{
-                   price: window.__lvtPrice || 0,
-                   maxPax: 15,
-                   get pax() { return this.$store.booking.adults + this.$store.booking.children; },
-                   get total() { return (this.pax * this.price).toFixed(2); },
-                   paxLabel() { var f = window.LVT_FICHA || {}; return ((this.pax === 1 ? f.one : f.other) || '').replace(':count', this.pax); }
-               }">
-            <div class="fi-book__label">{{ __('ficha.price_label') }}</div>
-            <div class="fi-price">
+        {{-- Tarjeta de reserva --}}
+        <aside class="book" id="reserva" aria-label="{{ __('ficha.book_title') }}">
+            <div class="price-label">{{ __('ficha.price_label') }}</div>
+            <div class="price-line">
                 <strong>{{ $money($tour->price) }}</strong>
                 @if ($hasOffer)
-                    <s><span class="fi-sr">{{ __('ui.price_before') }}: </span>{{ $money($tour->price_before) }}</s>
-                    <span class="fi-price__sale">−{{ $discountPct }}%</span>
+                    <s><span class="sr">{{ __('ui.price_before') }}: </span>{{ $money($tour->price_before) }}</s>
+                    <span class="sale">−{{ $discountPct }}%</span>
                 @endif
             </div>
-            <p class="fi-flexpay" x-data x-text="$store.booking.payLine()" aria-live="polite">{{ __('ui.tour_flex_pay_line') }}</p>
+            @if ($incLine !== '')<p class="rate-note">{{ __('ficha_final.book.includes_line', ['items' => $incLine]) }}</p>@endif
+            @if ($dailyOk)<div class="daily-chip"><span aria-hidden="true">✓</span> {{ __('ficha_final.book.daily') }}</div>@endif
 
-            <div class="fi-book__title" role="heading" aria-level="2">{{ __('ficha.book_title') }}</div>
-
-            <div class="fi-field" data-date-field>
-                <label class="fi-field__label" for="fi-date">{{ __('ficha.date_label') }}</label>
-                <input type="date" id="fi-date" class="fi-date lvt-date-input"
-                       data-booking-date
-                       placeholder="{{ __('ui.select_tour_date') }}"
-                       x-model="$store.booking.date"
-                       min="{{ $bookingMinDate }}"
-                       required
-                       aria-describedby="fi-date-notice">
-                <p class="fi-notice" id="fi-date-notice">{{ $bookingNotice }}</p>
+            <div class="booking-fields">
+                <label class="label" for="fi-date">{{ __('ficha.date_label') }}</label>
+                <div class="booking-date" data-date-field>
+                    <input type="date" id="fi-date" class="date has-date"
+                           data-booking-date
+                           placeholder="{{ __('ficha_final.book.date_placeholder') }}"
+                           x-model="$store.booking.date"
+                           min="{{ $bookingMinDate }}"
+                           required
+                           aria-describedby="fi-date-notice">
+                    <svg class="booking-date-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 10h18"/></svg>
+                </div>
+                <p class="sr" id="fi-date-notice">{{ $bookingNotice }}</p>
                 @error('travel_date')
                     <p class="fi-error" role="alert" data-date-server-error>{{ $message }}</p>
                 @enderror
-            </div>
 
-            @include('tours.partials.slot-picker', ['idSuffix' => 'd'])
+                @include('tours.partials.slot-picker', ['idSuffix' => 'd'])
 
-            <div class="fi-field">
-                <span class="fi-field__label" id="fi-pax-label">{{ __('ficha.travelers_label') }}</span>
-                <div class="fi-qty" role="group" aria-labelledby="fi-pax-label">
-                    <button type="button" @click="$store.booking.adults = Math.max(1, $store.booking.adults - 1)" :disabled="$store.booking.adults <= 1" aria-label="{{ __('ficha.traveler_less') }}">−</button>
-                    <output aria-live="polite" x-text="paxLabel()">{{ __('ficha.traveler_one', ['count' => 1]) }}</output>
-                    <button type="button" @click="$store.booking.adults = Math.min(maxPax, $store.booking.adults + 1)" :disabled="$store.booking.adults >= maxPax" aria-label="{{ __('ficha.traveler_more') }}">+</button>
+                <div class="label" id="fi-pax-label">{{ __('ficha_final.book.travelers') }}</div>
+                <div class="traveler-rows" role="group" aria-labelledby="fi-pax-label">
+                    <div>
+                        <span id="fi-adults-label">{{ __('ficha_final.book.adults') }}</span>
+                        <div class="qty" role="group" aria-labelledby="fi-adults-label">
+                            <button type="button" id="minus" @click="$store.booking.adults = Math.max(1, $store.booking.adults - 1)" :disabled="$store.booking.adults <= 1" aria-label="{{ __('ficha_final.book.adult_less') }}">−</button>
+                            <output aria-live="polite" x-text="$store.booking.adults">1</output>
+                            <button type="button" id="plus" @click="if ($store.booking.pax() < $store.booking.maxPax) $store.booking.adults++" :disabled="$store.booking.pax() >= $store.booking.maxPax" aria-label="{{ __('ficha_final.book.adult_more') }}">+</button>
+                        </div>
+                    </div>
+                    <div>
+                        <span id="fi-children-label">{{ __('ficha_final.book.children') }}</span>
+                        <div class="qty" role="group" aria-labelledby="fi-children-label">
+                            <button type="button" id="childMinus" @click="$store.booking.children = Math.max(0, $store.booking.children - 1)" :disabled="$store.booking.children <= 0" aria-label="{{ __('ficha_final.book.child_less') }}">−</button>
+                            <output aria-live="polite" x-text="$store.booking.children">0</output>
+                            <button type="button" id="childPlus" @click="if ($store.booking.pax() < $store.booking.maxPax) $store.booking.children++" :disabled="$store.booking.pax() >= $store.booking.maxPax" aria-label="{{ __('ficha_final.book.child_more') }}">+</button>
+                        </div>
+                    </div>
                 </div>
-            </div>
+                <p class="booking-foot" x-show="$store.booking.children > 0" x-cloak>
+                    {{ __('ficha_final.book.children_note') }}
+                    @if ($waUrl)<a href="{{ $waUrl }}" target="_blank" rel="noopener noreferrer">{{ __('ficha_final.book.children_wa') }} ↗</a>@endif
+                </p>
 
-            <div class="fi-total">
-                <span>{{ __('ficha.total_label') }}</span>
-                <strong>US$<span x-text="total">{{ number_format((float) $tour->price, 2, '.', '') }}</span></strong>
-            </div>
+                @if (count($extrasCat) > 0)
+                <div class="extras-entry" x-data="lvtExtras()">
+                    <button type="button" id="openExtras" aria-haspopup="dialog" @click="openDlg()">
+                        <span x-text="$store.booking.selectedExtras().length ? @js(__('ficha_final.book.extras_edit', ['n' => '__N__', 'total' => '__T__'])).replace('__N__', $store.booking.selectedExtras().length).replace('__T__', $store.booking.money($store.booking.extrasTotal())) : @js(__('ficha_final.book.extras_open'))">{{ __('ficha_final.book.extras_open') }}</span>
+                        <span aria-hidden="true">＋</span>
+                    </button>
+                    <div id="selectedExtra" x-show="$store.booking.selectedExtras().length" x-cloak><span id="extraSummary" aria-live="polite" x-text="$store.booking.selectedExtras().map(e => e.name).join(' · ')"></span></div>
 
-            <p class="fi-error" role="alert" id="fi-book-error" hidden></p>
-            <button type="submit" form="form-reservar" class="fi-cta" id="fi-add" data-ga-cta="reservar" data-ga-location="ficha">
-                <span class="fi-cta__label">{{ __('ficha.add_to_cart') }}</span> <span aria-hidden="true">→</span>
-            </button>
-            <p class="fi-foot">{{ __('ficha.foot_pay') }}@if ($pickupIncluded) · {{ __('ficha.foot_pickup') }}@endif</p>
-            @if ($socialProof !== null)
-            <p class="fi-proof" data-ga-view="social_proof_view" data-ga-count="{{ $socialProof }}"><span aria-hidden="true">✔</span> {{ $socialProof }} {{ __('ui.travelers_booked_week') }}</p>
-            @endif
+                    <dialog id="extrasDialog" x-ref="dlg" aria-labelledby="extrasTitle" @click="if ($event.target === $refs.dlg) closeDlg()">
+                        <form id="extrasForm" @submit.prevent="save()" novalidate>
+                            <header class="extras-header"><h2 id="extrasTitle">{{ __('ficha_final.extras.title', ['tour' => $titleDisplay]) }}</h2><button type="button" id="closeExtras" @click="closeDlg()" aria-label="{{ __('ficha_final.extras.close') }}">×</button></header>
+                            <div class="extras-options">
+                                @foreach ($extrasCat as $ei => $ex)
+                                <label class="extra-option">
+                                    <input type="checkbox" id="extra-{{ $ex['id'] }}" name="extra_{{ $ex['id'] }}" x-model="draft[{{ $ex['id'] }}].selected" @if ($ex['requires_transfer']) aria-controls="transfer-{{ $ex['id'] }}" @endif>
+                                    <span><b>{{ $ex['name'] }}</b>@if (! empty($ex['description']))<small>{{ $ex['description'] }}</small>@endif @if (! empty($ex['tag']))<span class="extra-chip tone-{{ $ei % 3 }}">{{ $ex['tag'] }}</span>@endif</span>
+                                    <strong>{{ $money($ex['price']) }}<small>{{ $ex['per_label'] ?? $ex['unit_label'] }}</small></strong>
+                                </label>
+                                @if ($ex['requires_transfer'])
+                                <div class="extras-card" id="transfer-{{ $ex['id'] }}" x-show="draft[{{ $ex['id'] }}] && draft[{{ $ex['id'] }}].selected" x-cloak>
+                                    <label for="tr-dir-{{ $ex['id'] }}">{{ __('ficha_final.extras.direction') }}</label>
+                                    <select id="tr-dir-{{ $ex['id'] }}" x-model="draft[{{ $ex['id'] }}].direction">
+                                        @foreach ($ex['directions'] as $d)<option value="{{ $d['value'] }}">{{ $d['label'] }}</option>@endforeach
+                                    </select>
+                                    <div class="transfer-fields">
+                                        <div><label for="tr-date-{{ $ex['id'] }}">{{ __('ficha_final.extras.date') }}</label><input id="tr-date-{{ $ex['id'] }}" type="date" min="{{ $bookingMinDate }}" x-model="draft[{{ $ex['id'] }}].date"></div>
+                                        <div><label for="tr-time-{{ $ex['id'] }}">{{ __('ficha_final.extras.time') }}</label><input id="tr-time-{{ $ex['id'] }}" type="time" x-model="draft[{{ $ex['id'] }}].time"></div>
+                                    </div>
+                                </div>
+                                @endif
+                                @endforeach
+                            </div>
+                            <p class="fi-error" role="alert" x-show="err" x-text="err" x-cloak></p>
+                            <div class="extras-total" aria-live="polite"><span>{{ __('ficha_final.extras.total') }}</span><strong id="extrasDraftTotal" x-text="$store.booking.money(draftTotal())">US$0.00</strong></div>
+                            <button class="main-cta" type="submit" id="saveExtra">{{ __('ficha_final.extras.save') }}</button>
+                        </form>
+                    </dialog>
+                </div>
+                @endif
+
+                <div class="payment-summary" aria-live="polite"><span>{{ __('ficha_final.book.total') }}</span><strong id="total" x-text="$store.booking.money($store.booking.total())">US${{ number_format((float) $tour->price, 2, '.', '') }}</strong></div>
+                <p class="fi-error" role="alert" id="fi-book-error" hidden></p>
+                <button type="submit" form="form-reservar" class="main-cta" id="fi-add" data-ga-cta="reservar" data-ga-location="ficha"><span class="fi-cta__label">{{ __('ficha_final.book.add') }}</span> <span aria-hidden="true">→</span></button>
+                @if ($cancel['free'])
+                <div class="cancel-note"><strong>✓ {{ __('ficha_final.book.cancel_free') }}</strong><span>{{ __('ficha_final.book.cancel_text') }}@if (! empty($cancel['policy_url'])) <a href="{{ $cancel['policy_url'] }}">{{ __('ficha_final.book.cancel_link') }} ↗</a>@endif</span></div>
+                @endif
+                @if ($socialProof !== null)
+                <p class="booking-foot" data-ga-view="social_proof_view" data-ga-count="{{ $socialProof }}"><span aria-hidden="true">✔</span> {{ $socialProof }} {{ __('ui.travelers_booked_week') }}</p>
+                @endif
+            </div>
         </aside>
     </div>
 
-    {{-- Itinerario | Qué incluye --}}
-    @if (count($itinerary) > 0 || $hasIncludes || $notesReal !== '' || count($recsReal) > 0 || $showPickup)
-    <div class="fi-grid">
-        @if (count($itinerary) > 0)
-        @php $stepCount = count($itinerary); @endphp
-        <section class="fi-sec" id="itinerario" aria-labelledby="fi-itin" x-data="{ open: false }">
-            <h2 id="fi-itin">{{ __('ficha.itinerary_title') }}</h2>
-            <p class="fi-sec__sub">{{ __('ficha.itinerary_sub') }}</p>
-            <ol class="fi-timeline" id="fi-timeline" :class="{ 'is-open': open }">
-                @foreach ($itinerary as $i => $step)
-                    <li class="fi-stop @if ($i >= 5) fi-stop--extra @endif @if ($i === 4 && $stepCount > 5) fi-stop--lastvisible @endif">
-                        <span class="fi-stop__num" aria-hidden="true">{{ $i + 1 }}</span>
-                        <div>
-                            @if (! empty($step['title']) || ! empty($step['time']))
-                            <h3>@if (! empty($step['time']))<span class="fi-stop__time">{{ $step['time'] }}</span>@endif{{ $step['title'] ?? '' }}</h3>
-                            @endif
-                            @if (! empty($step['description']))<p>{{ $step['description'] }}</p>@endif
-                        </div>
-                    </li>
+    {{-- Itinerario | Qué incluye | Recojo y retorno | Reseñas | Preguntas --}}
+    <div class="content-grid"><div class="content-left">
+
+        @if (count($stops) > 0)
+        <section class="section" id="itinerario" aria-labelledby="fi-itin">
+            <h2 class="heading-icon" id="fi-itin"><svg class="tour-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $ico['route'] !!}</svg>{{ __('ficha.itinerary_title') }}</h2>
+            <p class="section-sub">{{ __('ficha_final.itinerary.sub') }}</p>
+            @if ($diff && ($diff['label'] || $diff['text']))
+            <div id="movilidad" class="booking-guidance">
+                <div class="difficulty-heading"><strong>{{ __('ficha_final.itinerary.difficulty') }}</strong>@if ($diff['label'])<span class="difficulty-chip" data-level="{{ $diff['level'] }}">{{ $diff['label'] }}</span>@endif</div>
+                @if ($diff['text'])<p class="difficulty-description">{{ $diff['text'] }}</p>@endif
+            </div>
+            @endif
+            @foreach ([array_slice($stops, 0, 4), array_slice($stops, 4)] as $gi => $group)
+            @if (count($group) > 0)
+            @if ($gi === 1)
+            <div class="itinerary-footer"><button type="button" class="text-toggle" id="moreStops" aria-controls="extraStops" aria-expanded="false">{{ __('ficha_final.itinerary.full') }}</button></div>
+            @endif
+            <ol class="timeline" @if ($gi === 1) id="extraStops" start="5" hidden data-extra-stop @else id="timeline" @endif>
+                @foreach ($group as $st)
+                @php
+                    $tone = $st['type'] ?: null;
+                    $typeText = $st['type_label'] ?: ($tone && $tone !== 'other' ? __('ficha_final.stop_type.' . $tone) : '');
+                    $sid = 'stop-detail-' . $st['n'];
+                @endphp
+                <li class="stop">
+                    <span class="stop-num" aria-hidden="true">{{ $st['n'] }}</span>
+                    <div>
+                        <h3>@if (! empty($st['time']))<span class="stop-time">{{ $st['time'] }}</span> @endif{{ $st['title'] }}</h3>
+                        @if ($typeText !== '')<span class="stop-type" data-tone="{{ $tone ?: 'other' }}">{{ $typeText }}</span>@endif
+                        @if (! empty($st['short']) || ! empty($st['detail']))
+                        <p>{{ $st['short'] }}@if (! empty($st['detail']))<span id="{{ $sid }}" class="stop-detail" hidden> {{ $st['detail'] }}</span>@endif</p>
+                        @endif
+                        @if (! empty($st['detail']))
+                        <button type="button" class="stop-reading" aria-expanded="false" aria-controls="{{ $sid }}"><span class="stop-reading-text">{{ __('ficha_final.itinerary.read_more') }}</span><span class="stop-reading-label">{{ __('ficha_final.itinerary.read_about', ['stop' => $st['title']]) }}</span></button>
+                        @endif
+                    </div>
+                </li>
                 @endforeach
             </ol>
-            @if ($stepCount > 5)
-            <button type="button" class="fi-toggle" aria-controls="fi-timeline" :aria-expanded="open ? 'true' : 'false'" @click="open = !open">
-                <span x-show="!open">{{ __('ficha.itinerary_more') }} ↓</span>
-                <span x-show="open" x-cloak>{{ __('ficha.itinerary_less') }} ↑</span>
-            </button>
             @endif
+            @endforeach
         </section>
         @endif
 
-        @if ($hasIncludes || $notesReal !== '' || count($recsReal) > 0)
-        <section class="fi-sec" id="incluye" aria-labelledby="fi-inc">
-            <h2 id="fi-inc">{{ __('ficha.includes_title') }}</h2>
-            @if ($hasIncludes)
-            <div class="fi-cols {{ ($includesList !== [] && $excludesList !== []) ? '' : 'fi-cols--one' }}">
-                @if ($includesList !== [])
-                <div class="fi-included">
-                    <h3>{{ __('ficha.includes_yes') }}</h3>
-                    <ul class="fi-checks">
-                        @foreach ($includesList as $it)<li><span class="fi-check" aria-hidden="true">✓</span>{{ $it }}</li>@endforeach
-                    </ul>
+        @php $showNotes = ($f['notes'] ?? '') !== '' && $pk === null; $recs = array_values($f['recommendations'] ?? []); @endphp
+        @if (count($incs) > 0 || count($excs) > 0 || $showNotes || count($recs) > 0)
+        <section class="section" id="incluye" aria-labelledby="fi-inc">
+            <h2 id="fi-inc">{{ __('ficha_final.includes.title') }}</h2>
+            @if (count($incs) > 0 || count($excs) > 0)
+            <div class="cols" @if (! (count($incs) > 0 && count($excs) > 0)) style="grid-template-columns:minmax(0,1fr)" @endif>
+                @if (count($incs) > 0)
+                <div class="included">
+                    <h3>{{ __('ficha_final.includes.yes') }}</h3>
+                    <p class="inclusion-note">{{ __('ficha_final.includes.yes_sub') }}</p>
+                    <ul class="checks">@foreach ($incs as $it)<li><span class="check" aria-hidden="true">✓</span>{{ $it }}</li>@endforeach</ul>
                 </div>
                 @endif
-                @if ($excludesList !== [])
-                <div class="fi-excluded">
-                    <h3>{{ __('ficha.includes_no') }}</h3>
-                    <ul class="fi-checks">
-                        @foreach ($excludesList as $it)<li><span class="fi-cross" aria-hidden="true">×</span>{{ $it }}</li>@endforeach
-                    </ul>
+                @if (count($excs) > 0)
+                <div class="excluded">
+                    <h3>{{ __('ficha_final.includes.no') }}</h3>
+                    <p class="inclusion-note">{{ __('ficha_final.includes.no_sub') }}</p>
+                    <ul class="checks">@foreach ($excs as $it)<li><span class="cross" aria-hidden="true">×</span>{{ $it }}</li>@endforeach</ul>
                 </div>
                 @endif
             </div>
             @endif
-            @if ($notesReal !== '')
-            <div class="fi-notes">{!! nl2br(e($notesReal)) !!}</div>
-            @endif
-            @if (count($recsReal) > 0)
-            <details class="fi-recs">
-                <summary>{{ __('ficha.recommendations_title') }}</summary>
-                <ul>@foreach ($recsReal as $rec)<li>{{ $rec }}</li>@endforeach</ul>
+            @if ($showNotes)<div class="notes">{!! nl2br(e($f['notes'])) !!}</div>@endif
+            @if (count($recs) > 0)
+            <details class="recs">
+                <summary>{{ __('ficha_final.includes.recommendations') }}</summary>
+                <ul>@foreach ($recs as $rec)<li>{{ $rec }}</li>@endforeach</ul>
             </details>
             @endif
         </section>
         @endif
 
-        {{-- ¿Dónde te recogemos? (opcional: zonas + clave de Maps en Ajustes) --}}
-        @if ($showPickup)
-        <section class="fi-sec fi-sec--wide" aria-labelledby="fi-pickup">
-            <h2 id="fi-pickup">{{ __('ui.pickup_zones_title') }}</h2>
-            <p class="fi-sec__sub">{{ __('ui.pickup_zones_subtitle') }}</p>
-            <div id="fi-pickup-map" class="fi-map"></div>
-            <ul class="fi-zones">
-                @foreach ($pickupZones as $zone)
-                    <li><b>{{ $zone['label'] }}</b> — {{ __('ui.pickup_zones_radius', ['km' => rtrim(rtrim(number_format($zone['radius_km'], 1), '0'), '.')]) }} · {{ $zone['type'] === 'hotels' ? __('ui.pickup_zones_hotels_only') : __('ui.pickup_zones_type_all') }}</li>
+        @if ($pk || $showPickup)
+        <section class="section" id="recojo" aria-labelledby="fi-pickup-title">
+            <h2 class="heading-icon" id="fi-pickup-title"><svg class="tour-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $ico['pin'] !!}</svg>{{ __('ficha_final.pickup.title') }}</h2>
+            @if ($pk)
+                @foreach ($pk['paragraphs'] as $para)
+                    <p>@if (! empty($para['heading']))<strong>{{ $para['heading'] }}.</strong> @endif{!! $linkWa((string) $para['text'], $pk['whatsapp_url'] ?? $waUrl) !!}</p>
                 @endforeach
-            </ul>
+                @if (! empty($pk['maps_url']))
+                    <a class="text-toggle" href="{{ $pk['maps_url'] }}" target="_blank" rel="noopener noreferrer">{{ $pk['maps_label'] }} ↗</a>
+                @endif
+            @endif
+            @if ($showPickup)
+                <h3 class="pickup-zones-title">{{ __('ui.pickup_zones_title') }}</h3>
+                <div id="fi-pickup-map" class="fi-map" role="region" aria-label="{{ __('ui.pickup_zones_title') }}"></div>
+                <ul class="fi-zones">
+                    @foreach ($pickupZones as $zone)
+                        <li><b>{{ $zone['label'] }}</b> — {{ __('ui.pickup_zones_radius', ['km' => rtrim(rtrim(number_format($zone['radius_km'], 1), '0'), '.')]) }} · {{ $zone['type'] === 'hotels' ? __('ui.pickup_zones_hotels_only') : __('ui.pickup_zones_type_all') }}</li>
+                    @endforeach
+                </ul>
+            @endif
         </section>
         @endif
-    </div>
-    @endif
 
-    {{-- Comparativa (opcional, administrable) --}}
-    @if ($comparison)
-    <div class="fi-related"><x-tour-comparison :data="$comparison" variant="d" /></div>
-    @endif
-
-    {{-- Opiniones de viajeros --}}
-    <section class="fi-sec fi-related" id="resenas" aria-labelledby="fi-rev">
-        <h2 id="fi-rev">{{ __('ficha.reviews_title') }}</h2>
-
-        @if ($reviewStats['total'] > 0)
-        <div class="fi-rsum">
-            <div class="fi-rsum__avg">
-                <strong>{{ $ratingText }}</strong>
-                <span class="fi-stars" aria-hidden="true">{{ $starsGlyph($starsFilled) }}</span>
-                <small>{{ $reviewStats['total'] }} {{ $reviewStats['total'] === 1 ? __('ficha.review_of_tour') : __('ficha.reviews_of_tour') }}</small>
-            </div>
-            <div class="fi-bars" role="group" aria-label="{{ __('ficha.reviews_bars') }}">
-                @foreach ([5, 4, 3, 2, 1] as $star)
-                    @php $pct = (int) ($reviewStats['distribution'][$star]['percent'] ?? 0); @endphp
-                    <div>
-                        <span>{{ $star }} ★</span>
-                        <span class="fi-bars__track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $pct }}" aria-label="{{ $star }} ★"><span class="fi-bars__fill" style="width:{{ $pct }}%"></span></span>
-                        <small>{{ $pct }}%</small>
-                    </div>
-                @endforeach
-            </div>
-        </div>
+        {{-- Comparativa (opcional, administrable) --}}
+        @if ($comparison)
+        <div class="section comparison-wrap" style="grid-column:1/-1"><x-tour-comparison :data="$comparison" variant="d" /></div>
         @endif
 
-        @if ($stamp = \App\Models\Setting::tripadvisorStamp())
-            <x-tripadvisor-stamp :stamp="$stamp" variant="d" />
-        @endif
-
-        @if (session('review_status'))
-            <div class="fi-rform__flash fi-rform__flash--ok" role="status">{{ session('review_status') }}</div>
-        @endif
-
-        @if ($tourReviews->isNotEmpty())
-        <div class="fi-rlist">
-            @foreach ($tourReviews->take(3) as $rev)
-                @include('tours.partials.review-item', ['rev' => $rev])
-            @endforeach
-        </div>
-        @if ($tourReviews->count() > 3)
-        <details class="fi-rmore">
-            <summary class="fi-rlink" style="cursor:pointer;list-style:none">{{ __('ui.see_more') }} ({{ $tourReviews->count() - 3 }})</summary>
-            <div class="fi-rlist" style="margin-top:12px">
-                @foreach ($tourReviews->slice(3) as $rev)
-                    @include('tours.partials.review-item', ['rev' => $rev])
-                @endforeach
-            </div>
-        </details>
-        @endif
-        <a class="fi-rlink" href="{{ \App\Support\LocalizedPages::url('reviews', $locale) }}">{{ __('ficha.reviews_all') }} ↗</a>
-        @else
-            <p class="fi-sec__sub" style="margin-top:8px">{{ __('ui.be_first_review') }}</p>
-        @endif
-
-        {{-- Añadir una valoración (queda pendiente de aprobación) --}}
-        <details class="fi-rform" x-data="{ rating: {{ (int) old('rating', 0) }} }" @if ($errors->hasAny(['rating','comment','name','email'])) open @endif>
-            <summary>✎ {{ __('ui.add_review') }}</summary>
-            <form method="POST" action="{{ route('tours.review.store', ['locale' => $locale, 'slug' => $tour->slug]) }}">
-                @csrf
-                @if ($errors->hasAny(['rating','comment','name','email']))
-                    <div class="fi-rform__flash fi-rform__flash--err" role="alert">{{ $errors->first('rating') ?: $errors->first('comment') ?: $errors->first('name') ?: $errors->first('email') }}</div>
+        {{-- Opiniones de viajeros: solo reales --}}
+        <section class="section" id="resenas" aria-labelledby="reviews-title">
+            <div class="ref-inner">
+                <div class="ref-heading"><span aria-hidden="true" class="ref-motif"></span><h2 id="reviews-title">{{ __('ficha_final.reviews.title_a') }}<br><em>{{ __('ficha_final.reviews.title_b') }}</em></h2></div>
+                @if (session('review_status'))
+                    <div class="fi-rform__flash fi-rform__flash--ok" role="status">{{ session('review_status') }}</div>
                 @endif
-                <div>
-                    <span class="fi-field__label" id="fi-rv-r">{{ __('ui.your_rating') }} *</span>
-                    <div class="fi-rform__stars" role="radiogroup" aria-labelledby="fi-rv-r">
-                        <template x-for="n in 5" :key="n">
-                            <button type="button" :class="n <= rating && 'is-on'" role="radio" :aria-checked="n === rating ? 'true' : 'false'" :aria-label="n + ' / 5'" @click="rating = n">★</button>
-                        </template>
+                <div class="ref-panel">
+                @if ($rv['total'] > 0 && count($rv['items']) > 0)
+                    <div class="ref-score">
+                        <div><strong>{{ $ratingText }}</strong><span class="ref-stars" aria-hidden="true">{{ $starsGlyph($starsFilled) }}</span><small>{{ $rv['total'] === 1 ? __('ficha_final.reviews.based_on_one') : __('ficha_final.reviews.based_on', ['count' => $rv['total']]) }}</small></div>
+                        <a href="{{ \App\Support\LocalizedPages::url('reviews', $locale) }}">{{ __('ficha_final.reviews.see_all') }}</a>
                     </div>
-                    <input type="hidden" name="rating" :value="rating">
-                </div>
-                <div><label for="fi-rv-c">{{ __('ui.your_review') }} *</label><textarea id="fi-rv-c" name="comment" required minlength="10" maxlength="2000" rows="4">{{ old('comment') }}</textarea></div>
-                <div><label for="fi-rv-n">{{ __('ui.name') }} *</label><input id="fi-rv-n" type="text" name="name" value="{{ old('name') }}" required maxlength="120" autocomplete="name"></div>
-                <div><label for="fi-rv-e">{{ __('ui.email') }} *</label><input id="fi-rv-e" type="email" name="email" value="{{ old('email') }}" required maxlength="160" autocomplete="email"><p class="fi-notice">{{ __('ui.email_not_published') }}</p></div>
-                <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="fi-hp">
-                <button type="submit" class="fi-rform__submit">{{ __('ui.submit_review') }}</button>
-            </form>
-        </details>
-    </section>
+                    <div class="ref-bars" role="group" aria-label="{{ __('ficha.reviews_bars') }}">
+                        @foreach ([5, 4, 3, 2, 1] as $star)
+                            @php $pct = (int) ($rv['distribution'][$star]['percent'] ?? 0); @endphp
+                            <div><span>{{ $starLabel($star) }}</span><meter min="0" max="100" value="{{ $pct }}" aria-label="{{ $starLabel($star) }}: {{ $pct }}%"></meter><strong>{{ $pct }}%</strong></div>
+                        @endforeach
+                    </div>
+                    @php
+                        $fPlat = array_values($rv['filters']['platforms'] ?? []);
+                        $fDest = array_values($rv['filters']['destinations'] ?? []);
+                        $fPhoto = (bool) ($rv['filters']['has_photos'] ?? false);
+                        $hasFilters = count($fPlat) > 0 || count($fDest) > 0 || $fPhoto;
+                    @endphp
+                    @if ($hasFilters)
+                    <div class="ref-filters" role="group" aria-label="{{ __('ficha_final.reviews.filter_aria') }}">
+                        <div class="ref-filter-row">
+                            <button type="button" data-ref-filter="*" aria-pressed="true">{{ __('ficha_final.reviews.all') }}</button>
+                            @foreach ($fPlat as $pl)<button type="button" data-ref-filter="{{ $pl }}" aria-pressed="false">{{ $pl }}</button>@endforeach
+                        </div>
+                        @if (count($fDest) > 0 || $fPhoto)
+                        <div class="ref-filter-row">
+                            @foreach ($fDest as $de)<button type="button" data-ref-filter="{{ $de }}" aria-pressed="false">{{ $de }}</button>@endforeach
+                            @if ($fPhoto)<button type="button" data-ref-filter="photos" aria-pressed="false">{{ __('ficha_final.reviews.photos') }}</button>@endif
+                        </div>
+                        @endif
+                    </div>
+                    <p id="refReviewEmpty" hidden role="status">{{ __('ficha_final.reviews.empty_filter') }}</p>
+                    @endif
+                    <div class="ref-cards">
+                        @foreach ($rv['items'] as $ri)
+                        @php
+                            $rParts = preg_split('/\s+/u', trim($ri['name']) ?: 'V');
+                            $rInit = mb_strtoupper(mb_substr($rParts[0], 0, 1, 'UTF-8') . (count($rParts) > 1 ? mb_substr(end($rParts), 0, 1, 'UTF-8') : ''), 'UTF-8');
+                            $rMeta = implode(' · ', array_filter([$ri['tour_title'], $ri['date_label']]));
+                        @endphp
+                        <article class="ref-card" data-review-tags="{{ implode('|', $ri['tags']) }}">
+                            @if (! empty($ri['avatar']))<img class="ref-avatar" alt="" src="{{ $ri['avatar'] }}" width="63" height="63" loading="lazy" decoding="async">@else<span class="ref-avatar ref-avatar--init" aria-hidden="true">{{ $rInit }}</span>@endif
+                            <div>
+                                <header><h3>{{ $ri['name'] }}</h3><span class="ref-stars" role="img" aria-label="{{ __('ficha_final.reviews.stars_aria', ['n' => $ri['rating']]) }}">{{ str_repeat('★', $ri['rating']) . str_repeat('☆', max(0, 5 - $ri['rating'])) }}</span></header>
+                                @if ($rMeta !== '')<p class="ref-tour">{{ $rMeta }}</p>@endif
+                                @if (! empty($ri['title']))<p><b>{{ $ri['title'] }}</b></p>@endif
+                                @if ($ri['text'] !== '')<p>{{ $ri['text'] }}</p>@endif
+                                @if (! empty($ri['photos']))
+                                <div class="ref-photos">
+                                    @foreach ($ri['photos'] as $pi => $ph)
+                                    <button type="button" data-ref-photo data-full="{{ $ph }}" aria-label="{{ __('ficha_final.reviews.enlarged') }} {{ $pi + 1 }}"><img alt="{{ $ri['name'] }} · {{ $pi + 1 }}" src="{{ $ph }}" loading="lazy" decoding="async"></button>
+                                    @endforeach
+                                </div>
+                                @endif
+                            </div>
+                        </article>
+                        @endforeach
+                    </div>
+                @else
+                    <p class="ref-empty">{{ __('ficha_final.reviews.empty') }}</p>
+                @endif
 
-    {{-- Tours relacionados --}}
+                @if ($stamp = \App\Models\Setting::tripadvisorStamp())
+                    <div class="ref-stamp"><x-tripadvisor-stamp :stamp="$stamp" variant="d" /></div>
+                @endif
+
+                {{-- Escribir una reseña (queda pendiente de aprobación) --}}
+                <details class="fi-rform" x-data="{ rating: {{ (int) old('rating', 0) }} }" @if ($errors->hasAny(['rating','comment','name','email'])) open @endif>
+                    <summary>✎ {{ __('ui.add_review') }}</summary>
+                    <form method="POST" action="{{ route('tours.review.store', ['locale' => $locale, 'slug' => $tour->slug]) }}">
+                        @csrf
+                        @if ($errors->hasAny(['rating','comment','name','email']))
+                            <div class="fi-rform__flash fi-rform__flash--err" role="alert">{{ $errors->first('rating') ?: $errors->first('comment') ?: $errors->first('name') ?: $errors->first('email') }}</div>
+                        @endif
+                        <div>
+                            <span class="fi-rlabel" id="fi-rv-r">{{ __('ui.your_rating') }} *</span>
+                            <div class="fi-rform__stars" role="radiogroup" aria-labelledby="fi-rv-r">
+                                <template x-for="n in 5" :key="n">
+                                    <button type="button" :class="n <= rating && 'is-on'" role="radio" :aria-checked="n === rating ? 'true' : 'false'" :aria-label="n + ' / 5'" @click="rating = n">★</button>
+                                </template>
+                            </div>
+                            <input type="hidden" name="rating" :value="rating">
+                        </div>
+                        <div><label for="fi-rv-c">{{ __('ui.your_review') }} *</label><textarea id="fi-rv-c" name="comment" required minlength="10" maxlength="2000" rows="4">{{ old('comment') }}</textarea></div>
+                        <div><label for="fi-rv-n">{{ __('ui.name') }} *</label><input id="fi-rv-n" type="text" name="name" value="{{ old('name') }}" required maxlength="120" autocomplete="name"></div>
+                        <div><label for="fi-rv-e">{{ __('ui.email') }} *</label><input id="fi-rv-e" type="email" name="email" value="{{ old('email') }}" required maxlength="160" autocomplete="email"><p class="fi-notice">{{ __('ui.email_not_published') }}</p></div>
+                        <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="fi-hp">
+                        <button type="submit" class="fi-rform__submit">{{ __('ui.submit_review') }}</button>
+                    </form>
+                </details>
+                </div>
+            </div>
+            <dialog id="refPhotoDialog" aria-label="{{ __('ficha_final.reviews.enlarged') }}"><button type="button" aria-label="{{ __('ficha_final.reviews.close') }}">×</button><img alt=""></dialog>
+        </section>
+
+        @if (count($faqs) > 0)
+        <section class="section faq" id="preguntas" aria-labelledby="fi-faq">
+            <h2 id="fi-faq">{{ __('ficha_final.faq.title') }}</h2>
+            @foreach ($faqs as $fq)
+            <details data-ga-faq="ficha"><summary>{{ $fq['question'] }}</summary><p>{!! nl2br(e($fq['answer'])) !!}</p></details>
+            @endforeach
+            @if ($waUrl)
+            <div class="wa-help"><span>{{ __('ficha_final.faq.more') }}</span><a class="text-toggle" href="{{ $waUrl }}" target="_blank" rel="noopener noreferrer">{{ __('ficha_final.faq.wa') }}</a></div>
+            @endif
+        </section>
+        @endif
+    </div></div>
+
     @if ($relatedTours->isNotEmpty())
-    <section class="fi-sec fi-related" id="cruzada" aria-labelledby="fi-rel">
-        <h2 id="fi-rel">{{ __('ficha.related_title') }}</h2>
-        <div class="fi-related-grid">
+    <section class="section" id="cruzada" aria-labelledby="fi-rel">
+        <h2 id="fi-rel">{{ __('ficha_final.related.title', ['region' => $regionName ?: 'Lima']) }}</h2>
+        <div class="related-grid">
             @foreach ($relatedTours as $rel)
                 @php
-                    $relTitle = $rel->title;
                     $relHref  = route('tours.show', ['locale' => $locale, 'slug' => $rel->slugFor($locale)]);
-                    $relImg   = \App\Support\ImageVariants::card($rel->cover_image ?? null, '(min-width: 841px) 30vw, (min-width: 561px) 45vw, 100vw');
+                    $relImg   = \App\Support\ImageVariants::card($rel->cover_image ?? null, '(min-width: 741px) 30vw, 78vw');
                     $relDur   = \App\Support\TourListing::durationLabel($rel->duration ?? null);
                     $relMeta  = implode(' · ', array_filter([$relDur, $rel->category?->name]));
                     $relOffer = $rel->price_before && (float) $rel->price_before > (float) $rel->price;
                 @endphp
-                <article class="fi-rcard">
-                    <img class="fi-rcard__img" src="{{ $relImg['src'] ?: $rel->cover_url }}" @if ($relImg['srcset']) srcset="{{ $relImg['srcset'] }}" sizes="{{ $relImg['sizes'] }}" @endif alt="{{ $relTitle }}" width="400" height="160" loading="lazy" decoding="async">
-                    <div class="fi-rcard__body">
-                        <h3><a href="{{ $relHref }}">{{ $relTitle }}</a></h3>
+                <article class="related-card">
+                    <img src="{{ $relImg['src'] ?: $rel->cover_url }}" @if ($relImg['srcset']) srcset="{{ $relImg['srcset'] }}" sizes="{{ $relImg['sizes'] }}" @endif alt="{{ $rel->title }}" width="400" height="150" loading="lazy" decoding="async">
+                    <div>
+                        <h3><a href="{{ $relHref }}">{{ $rel->title }}</a></h3>
                         @if ($relMeta !== '')<p>{{ $relMeta }}</p>@endif
-                        <p class="fi-rcard__price"><strong>{{ $money($rel->price) }}</strong>@if ($relOffer) <s>{{ $money($rel->price_before) }}</s>@endif <small>{{ __('ficha.per_person') }}</small></p>
-                        <a class="fi-rcard__link" href="{{ $relHref }}" aria-label="{{ __('ficha.see_tour') }}: {{ $relTitle }}">{{ __('ficha.see_tour') }} →</a>
+                        <p><strong>{{ $money($rel->price) }}</strong>@if ($relOffer) <s>{{ $money($rel->price_before) }}</s>@endif<small> {{ __('ficha.per_person') }}</small></p>
+                        <a href="{{ $relHref }}" aria-label="{{ __('ficha_final.related.view') }}: {{ $rel->title }}">{{ __('ficha_final.related.view') }}</a>
                     </div>
                 </article>
             @endforeach
         </div>
     </section>
     @endif
+</div>{{-- /fx-main --}}
 
-    {{-- Preguntas frecuentes (visibles en el HTML; <details> nativo) --}}
-    @if (count($tourFaqs) > 0)
-    <section class="fi-sec fi-faq" id="faq" aria-labelledby="fi-faq">
-        <h2 id="fi-faq">{{ __('ficha.faq_title') }}</h2>
-        <div style="margin-top:8px">
-        @foreach ($tourFaqs as $faq)
-            <details data-ga-faq="ficha">
-                <summary>{{ $faq['question'] }}</summary>
-                <div>{!! nl2br(e($faq['answer'])) !!}</div>
-            </details>
-        @endforeach
-        </div>
-    </section>
+{{-- Barra fija móvil: precio + WhatsApp + "Ver fechas" --}}
+@if ((float) $tour->price > 0)
+<div class="sticky" aria-hidden="false">
+    <div class="sticky-price"><span class="dock-amount">{{ $money($tour->price) }}</span><small>{{ __('ficha_final.sticky.per_person') }}</small></div>
+    @if ($waUrl)
+    <a class="dock-wa" href="{{ $waUrl }}" target="_blank" rel="noopener noreferrer" aria-label="{{ __('ficha_final.sticky.wa') }}" data-wa-location="sticky" data-ga-cta="whatsapp" data-ga-location="sticky_whatsapp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 20l1.3-4a8 8 0 1 1 3 3z"/><path stroke-linecap="round" d="M9 8c-2 1 1 7 5 7l1.4-1.4-2-1.4-1.1 1c-1.3-.6-2.4-1.7-3-3l.8-1z"/></svg></a>
     @endif
-
-</div>{{-- /fi --}}
-
-{{-- Visor de fotos --}}
-<div class="fi-lb" :class="{ 'is-open': lb }" role="dialog" aria-modal="true" aria-label="{{ __('ficha.photo_modal') }}" @click.self="closeLb()" x-cloak>
-    <div class="fi-lb__nav" x-show="gallery.length > 1">
-        <button type="button" @click="prev()" aria-label="{{ __('ficha.photo_prev') }}">‹</button>
-        <button type="button" @click="next()" aria-label="{{ __('ficha.photo_next') }}">›</button>
-    </div>
-    <button type="button" class="fi-lb__close" x-ref="lbClose" @click="closeLb()" aria-label="{{ __('ficha.photo_close') }}">×</button>
-    <div class="fi-lb__stage" @click.self="closeLb()"><img :src="gallery[active]" :alt="alts[active] || ''"></div>
-    <div class="fi-lb__cap"><span x-text="active + 1"></span> / <span x-text="gallery.length"></span> · <span x-text="alts[active]"></span></div>
+    <button type="button" id="stickyCTA" data-ga-cta="comprobar_disponibilidad" data-ga-location="sticky">{{ __('ficha_final.sticky.dates') }} <span aria-hidden="true">→</span></button>
 </div>
+@endif
 
-{{-- Cajón del carrito --}}
-<div class="fi-ov" id="fi-cart"
+{{-- Ventana de fotos --}}
+<dialog class="photo-modal" id="photoModal" aria-label="{{ __('ficha_final.photo_modal', ['tour' => $titleDisplay]) }}">
+    <button class="photo-close" id="photoClose" type="button" aria-label="{{ __('ficha.photo_close') }}">×</button>
+    @if ($nPhotos > 1)
+    <div class="photo-nav"><button type="button" id="photoPrev" aria-label="{{ __('ficha.photo_prev') }}">‹</button><button type="button" id="photoNext" aria-label="{{ __('ficha.photo_next') }}">›</button></div>
+    @endif
+    <img id="largePhoto" alt="">
+    <div class="photo-caption" id="photoCaption" aria-live="polite"></div>
+</dialog>
+
+{{-- Cajón del carrito (el carrito y el checkout son los reales del sitio) --}}
+<div class="overlay" id="fi-cart"
      x-data="lvtCartDrawer()"
-     :class="{ 'is-open': open }"
+     :class="{ 'open': open }"
      role="dialog" aria-modal="true" aria-label="{{ __('ficha.cart_title') }}"
+     :aria-hidden="open ? 'false' : 'true'"
      @click.self="close()"
      @keydown.escape.window="open && (confirming ? cancelClear() : close())"
      @lvt-cart-open.window="show($event.detail)"
      x-cloak>
-    <div class="fi-drawer" x-ref="panel">
-        <div class="fi-drawer__head">
-            <div class="fi-drawer__title" role="heading" aria-level="2">{{ __('ficha.cart_title') }}</div>
-            <button type="button" class="fi-close" x-ref="closeBtn" @click="close()" aria-label="{{ __('ficha.cart_close') }}">×</button>
+    <div class="drawer" x-ref="panel">
+        <div class="drawer-head">
+            <h2>{{ __('ficha.cart_title') }}</h2>
+            <button type="button" class="close" x-ref="closeBtn" @click="close()" aria-label="{{ __('ficha.cart_close') }}">×</button>
         </div>
-        <p class="fi-drawer__sub">{{ __('ficha.cart_sub') }}</p>
-        <template x-if="cart.items.length === 0"><div class="fi-drawer__empty">{{ __('ficha.cart_empty') }}</div></template>
+        <p class="section-sub drawer-sub">{{ __('ficha.cart_sub') }}</p>
+        <template x-if="cart.items.length === 0"><div class="drawer-empty">{{ __('ficha.cart_empty') }}</div></template>
         <template x-for="row in cart.items" :key="row.row_id">
-            <div class="fi-crow">
-                <div>
-                    <strong x-text="row.title"></strong>
-                    <small>
-                        <span x-text="row.date_label || i18n.no_date"></span>
-                        <template x-if="row.departure_label && !(row.available_slots && row.available_slots.length > 1)"><span> · <span x-text="row.departure_label"></span></span></template>
-                        · <span x-text="i18n.travelers.replace(':count', row.quantity)"></span>
-                    </small>
-                    <template x-if="row.available_slots && row.available_slots.length > 1">
-                        <label class="fi-crow__slot">
-                            <span class="fi-crow__slot-label"><svg class="fi-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> {{ __('ficha.cart_slot_label') }}</span>
-                            <span class="fi-crow__select">
+            <div class="cart-group">
+                <div class="cart-row">
+                    <div>
+                        <strong x-text="row.title"></strong>
+                        <small>
+                            <span x-text="row.date_label || i18n.no_date"></span>
+                            <template x-if="row.departure_label && !(row.available_slots && row.available_slots.length > 1)"><span> · <span x-text="row.departure_label"></span></span></template>
+                            · <span x-text="paxText(row)"></span>
+                        </small>
+                        <template x-if="row.available_slots && row.available_slots.length > 1">
+                            <label class="cart-slot">
+                                <span class="cart-slot-label">{{ __('ficha.cart_slot_label') }}</span>
                                 <select :aria-label="i18n.change_slot" @change="changeSlot(row, $event.target.value)">
                                     <template x-for="o in row.available_slots" :key="o.value"><option :value="o.value" :selected="o.value === row.departure_time" x-text="o.label"></option></template>
                                 </select>
-                            </span>
-                        </label>
-                    </template>
+                            </label>
+                        </template>
+                    </div>
+                    <b x-text="money(row.tour_subtotal !== undefined ? row.tour_subtotal : (Number(row.subtotal) - Number(row.extras_total || 0)))"></b>
                 </div>
-                <b x-text="money(row.subtotal)"></b>
+                <template x-for="(x, xi) in (row.extras || [])" :key="xi">
+                    <div class="cart-row cart-row--extra">
+                        <div><strong x-text="x.name"></strong><small x-show="extraDetail(x) || Number(x.quantity) > 1" x-text="extraDetail(x) || ('× ' + x.quantity)"></small></div>
+                        <b x-text="money(x.total)"></b>
+                    </div>
+                </template>
             </div>
         </template>
         <template x-if="cart.items.length > 0">
-            <div class="fi-drawer__foot">
-                <div class="fi-drawer__total"><span>{{ __('ficha.cart_total') }}</span><strong x-text="money(cart.total)">US$0.00</strong></div>
-                <p class="fi-drawer__err" role="alert" x-show="err" x-text="err" x-cloak></p>
-                <a class="fi-cta" :href="cart.cart_url || '{{ route('cart.index', ['locale' => $locale]) }}'">{{ __('ficha.cart_checkout') }} <span aria-hidden="true">→</span></a>
-                <div class="fi-drawer__links" x-show="!confirming">
+            <div class="drawer-footer">
+                <div class="total-line"><span>{{ __('ficha.cart_total') }}</span><strong x-text="money(cart.total)">US$0.00</strong></div>
+                <p class="fi-error" role="alert" x-show="err" x-text="err" x-cloak></p>
+                <a class="main-cta" style="text-decoration:none" :href="cart.cart_url || '{{ route('cart.index', ['locale' => $locale]) }}'">{{ __('ficha.cart_checkout') }} <span aria-hidden="true">→</span></a>
+                <div class="drawer-links" x-show="!confirming">
                     <button type="button" @click="close()">{{ __('ficha.cart_continue') }}</button>
                     <button type="button" data-clear-btn @click="askClear()">{{ __('ficha.cart_clear') }}</button>
                 </div>
-                <div class="fi-drawer__confirm" role="alertdialog" aria-labelledby="fi-clear-q" x-show="confirming" x-cloak>
+                <div class="drawer-confirm" role="alertdialog" aria-labelledby="fi-clear-q" x-show="confirming" x-cloak>
                     <p id="fi-clear-q">{{ __('ficha.cart_clear_confirm') }}</p>
-                    <div class="fi-drawer__links">
+                    <div class="drawer-links">
                         <button type="button" data-cancel-clear @click="cancelClear()">{{ __('ficha.cart_clear_cancel') }}</button>
                         <button type="button" class="is-danger" @click="clearCart()">{{ __('ficha.cart_clear_yes') }}</button>
                     </div>
@@ -1416,18 +1619,16 @@
             </div>
         </template>
         <template x-if="cart.items.length === 0">
-            <div class="fi-drawer__foot">
-                <p class="fi-drawer__err" role="alert" x-show="err" x-text="err" x-cloak></p>
-                <div class="fi-drawer__links fi-drawer__links--solo">
-                    <button type="button" @click="close()">{{ __('ficha.cart_continue') }}</button>
-                </div>
+            <div class="drawer-footer">
+                <p class="fi-error" role="alert" x-show="err" x-text="err" x-cloak></p>
+                <div class="drawer-links"><button type="button" @click="close()">{{ __('ficha.cart_continue') }}</button></div>
             </div>
         </template>
     </div>
 </div>
-</div>{{-- /fi-page --}}
+</div>{{-- /fx --}}
 
-{{-- Formulario real de reserva (POST al carrito); la vista lo envía por fetch y, si falla, por envío normal --}}
+{{-- Formulario real de reserva (POST al carrito); se envía por fetch y, si falla, por envío normal --}}
 <form id="form-reservar" method="POST" action="{{ route('cart.store', ['locale' => $locale]) }}" hidden x-data>
     @csrf
     <input type="hidden" name="tour_id" value="{{ $tour->id }}">
@@ -1435,55 +1636,18 @@
     <input type="hidden" name="departure_slot" :value="$store.booking.slot">
     <input type="hidden" name="adults" :value="$store.booking.adults">
     <input type="hidden" name="children" :value="$store.booking.children">
+    <template x-for="e in $store.booking.selectedExtras()" :key="e.id">
+        <span>
+            <input type="hidden" :name="'extras[' + e.id + '][selected]'" value="1">
+            <template x-if="e.requires_transfer">
+                <span>
+                    <input type="hidden" :name="'extras[' + e.id + '][direction]'" :value="$store.booking.extras[e.id].direction">
+                    <input type="hidden" :name="'extras[' + e.id + '][date]'" :value="$store.booking.extras[e.id].date">
+                    <input type="hidden" :name="'extras[' + e.id + '][time]'" :value="$store.booking.extras[e.id].time">
+                </span>
+            </template>
+        </span>
+    </template>
 </form>
-
-{{-- Barra fija móvil: "Desde US$X / persona · Ver fechas" + WhatsApp --}}
-@if ((float) $tour->price > 0)
-<div class="fi-bar"
-     x-data="{
-         shown: false,
-         init() {
-             this.shown = !window.matchMedia('(min-width: 768px)').matches;
-             document.documentElement.classList.add('has-resbar');
-             const fw = document.querySelector('.lvt-wa');
-             if (fw && this.$refs.wa) this.$refs.wa.href = fw.href;
-             const target = document.getElementById('seccion-reserva');
-             const mq = window.matchMedia('(min-width: 768px)');
-             const sync = () => {
-                 const on = this.shown && !mq.matches;
-                 document.documentElement.style.setProperty('--sticky-bar-h', on ? this.$el.offsetHeight + 'px' : '0px');
-             };
-             this.$watch('shown', () => this.$nextTick(sync));
-             mq.addEventListener('change', sync);
-             window.addEventListener('resize', sync);
-             this.$nextTick(sync);
-             if (!target || !('IntersectionObserver' in window)) return;
-             new IntersectionObserver(([e]) => {
-                 const cardOnScreen = e.intersectionRect.height > window.innerHeight * 0.55;
-                 this.shown = !mq.matches && !cardOnScreen;
-             }, { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] }).observe(target);
-         },
-         go() {
-             const target = document.getElementById('seccion-reserva');
-             if (!target) return;
-             const header = document.querySelector('.site-header');
-             const hh = header && getComputedStyle(header).position !== 'static' ? header.offsetHeight : 0;
-             const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-             window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - hh - 8, behavior: reduce ? 'auto' : 'smooth' });
-             setTimeout(() => { const d = target.querySelector('[data-booking-date-alt], [data-booking-date]:not([type=hidden])'); if (d) d.focus({ preventScroll: true }); }, reduce ? 0 : 600);
-         }
-     }"
-     :class="shown ? 'is-on' : ''"
-     :aria-hidden="shown ? 'false' : 'true'">
-    <div class="fi-bar__price"><small>{{ __('ficha.bar_from') }} {{ __('ficha.bar_per_person') }}</small>{{ $money($tour->price) }}</div>
-    <div class="fi-bar__actions">
-        <a x-ref="wa" href="#" target="_blank" rel="noopener noreferrer" class="fi-bar__wa" aria-label="{{ __('ficha.bar_whatsapp') }}"
-           data-wa-location="sticky" data-ga-cta="whatsapp" data-ga-location="sticky_whatsapp">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M.057 24l1.687-6.163a11.867 11.867 0 01-1.587-5.946C.16 5.335 5.495 0 12.05 0a11.817 11.817 0 018.413 3.488 11.824 11.824 0 013.48 8.414c-.003 6.557-5.338 11.892-11.893 11.892a11.9 11.9 0 01-5.688-1.448L.057 24zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884a9.86 9.86 0 001.51 5.26l-.999 3.648 3.978-1.045zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.148-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.017-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.872.118.571-.085 1.758-.719 2.006-1.413.247-.694.247-1.289.173-1.413z"/></svg>
-        </a>
-        <button type="button" class="fi-bar__cta" @click="go()" data-ga-cta="comprobar_disponibilidad" data-ga-location="sticky">{{ __('ficha.bar_see_dates') }} →</button>
-    </div>
-</div>
-@endif
 
 @endsection
