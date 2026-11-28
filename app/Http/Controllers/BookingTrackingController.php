@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Mail\BookingTrackingLink;
+use App\Jobs\SendBookingTrackingRecoveryLink;
 use App\Models\Booking;
 use App\Models\Setting;
 use App\Services\BookingNotifier;
@@ -10,9 +10,11 @@ use App\Support\BookingTracking;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\View\View;
 
@@ -86,41 +88,29 @@ class BookingTrackingController extends Controller
         $reference = strtoupper(trim($data['reference']));
         $email = mb_strtolower(trim($data['email']));
 
-        // Tope por correo: evita usar el formulario para bombardear a un cliente.
-        $limiterKey = 'tracking-recover:'.sha1($email);
+        // Tope por PAREJA referencia+correo (pentest F5): 3/hora. Antes era solo por correo y un tercero
+        // lo agotaba con referencias inventadas, dejando a la víctima sin su enlace una hora. Con la pareja,
+        // solo quien conoce la referencia real puede gastar ese tope (y solo le llega el enlace a la víctima).
+        $limiterKey = 'tracking-recover:'.sha1($reference.'|'.$email);
 
         if (BookingTracking::hasColumns() && RateLimiter::attempt($limiterKey, 3, fn () => true, 3600)) {
-            // Tras enviar la respuesta (el tiempo no delata si hubo coincidencia). `$ran` evita repetirlo si el
-            // proceso atiende varias peticiones (tests): los callbacks de terminate() se acumulan.
-            $ran = false;
-            app()->terminating(function () use ($reference, $email, &$ran): void {
-                if ($ran) {
-                    return;
-                }
-                $ran = true;
+            $job = new SendBookingTrackingRecoveryLink($reference, $email);
 
-                $booking = Booking::query()
-                    ->where('reference', $reference)
-                    ->whereRaw('LOWER(customer_email) = ?', [$email])
-                    ->first();
-
-                if ($booking === null) {
-                    return;
-                }
-
-                $url = BookingTracking::url($booking);
-
-                if ($url === null) {
-                    return;
-                }
-
-                try {
-                    $booking->loadMissing('tour');
-                    Mail::to($booking->customer_email)->send(new BookingTrackingLink($booking, $url));
-                } catch (\Throwable $e) {
-                    Log::warning('booking_tracking.recover_mail_failed', ['booking' => $booking->reference, 'message' => $e->getMessage()]);
-                }
-            });
+            if (self::trackingQueueAvailable()) {
+                // Pentest F4: SIEMPRE se encola (haya o no coincidencia) y la búsqueda + SMTP ocurren en el
+                // worker de schedule:run. La petición hace lo mismo en ambos casos: el tiempo no delata nada.
+                dispatch($job->onConnection('database')->onQueue('tracking'));
+            } else {
+                // Respaldo si aún no se corrió la migración de `jobs`: tras enviar la respuesta (solo es
+                // invisible en el tiempo con FPM/LSAPI). `$ran` evita repetirlo: en tests los callbacks se acumulan.
+                $ran = false;
+                app()->terminating(function () use ($job, &$ran): void {
+                    if (! $ran) {
+                        $ran = true;
+                        $job->handle();
+                    }
+                });
+            }
         }
 
         return redirect()
@@ -165,18 +155,58 @@ class BookingTrackingController extends Controller
             return $back->with('tracking_error', __('tracking.pickup_error'));
         }
 
-        // Asignación explícita (Booking usa $guarded = ['id']).
-        $booking->pickup_point = $input['pickup_point'];
-        $booking->pickup_detail = $input['pickup_detail'] !== '' ? $input['pickup_detail'] : null;
-        $booking->logistics_confirmed_at = null; // vuelve a "coordinando": falta que operaciones lo confirme
-        if (\Illuminate\Support\Facades\Schema::hasColumn('bookings', 'pickup_customer_updated_at')) {
-            $booking->pickup_customer_updated_at = now();
-        }
-        $booking->save();
+        $detail = $input['pickup_detail'] !== '' ? $input['pickup_detail'] : null;
+        $hasUpdatedAt = \Illuminate\Support\Facades\Schema::hasColumn('bookings', 'pickup_customer_updated_at');
 
-        $this->notifyOperator($booking);
+        // Pentest F7: se relee la fila con bloqueo y se vuelve a evaluar canEditPickup DENTRO de la
+        // transacción. Si el operador marcó "Recojo y horario confirmados" entre la lectura de arriba y
+        // este guardado, el turista no pisa la confirmación (ni el punto ya confirmado).
+        $result = DB::transaction(function () use ($booking, $input, $detail, $hasUpdatedAt): array {
+            $locked = Booking::query()->whereKey($booking->getKey())->lockForUpdate()->first();
+
+            if ($locked === null || ! BookingTracking::canEditPickup($locked)) {
+                return ['locked', null];
+            }
+
+            $changed = $locked->pickup_point !== $input['pickup_point'] || $locked->pickup_detail !== $detail;
+
+            // Asignación explícita (Booking usa $guarded = ['id']).
+            $locked->pickup_point = $input['pickup_point'];
+            $locked->pickup_detail = $detail;
+            $locked->logistics_confirmed_at = null; // vuelve a "coordinando": falta que operaciones lo confirme
+            if ($hasUpdatedAt) {
+                $locked->pickup_customer_updated_at = now();
+            }
+            $locked->save();
+
+            return [$changed ? 'changed' : 'same', $locked];
+        });
+
+        if ($result[0] === 'locked') {
+            return $back->with('tracking_error', __('tracking.pickup_locked'));
+        }
+
+        // Pentest F6: solo se avisa al operador si el valor cambió, y como mucho N veces al día por reserva
+        // (el limitador de la ruta es por IP; con un token filtrado y varias IPs se inundaba el buzón).
+        if ($result[0] === 'changed'
+            && RateLimiter::attempt('tracking-pickup-notice:'.$result[1]->getKey(), self::OPERATOR_NOTICES_PER_DAY, fn () => true, 86400)) {
+            $this->notifyOperator($result[1]);
+        }
 
         return $back->with('tracking_status', __('tracking.pickup_saved'));
+    }
+
+    /** Avisos "[Recojo actualizado]" al operador por reserva y día (pentest F6). */
+    public const OPERATOR_NOTICES_PER_DAY = 5;
+
+    /** La cola `database` del reenvío existe (migración 2026_11_28_160411_create_jobs_table). */
+    private static function trackingQueueAvailable(): bool
+    {
+        try {
+            return Schema::hasTable('jobs');
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     public function ics(Request $request, string $locale, string $token, string $reference): Response

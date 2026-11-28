@@ -19,6 +19,14 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping()
             ->runInBackground();
 
+        // "Perdí mi enlace" del seguimiento (pentest 28-nov-2026, F4): el formulario encola en la
+        // conexión `database`, cola `tracking`; aquí se vacía cada minuto. Prod no tiene worker
+        // permanente: solo cron -> schedule:run. --stop-when-empty: termina en cuanto no hay trabajos.
+        $schedule->command('queue:work database --queue=tracking --stop-when-empty --tries=1 --max-time=50')
+            ->everyMinute()
+            ->withoutOverlapping(5)
+            ->runInBackground();
+
         // Recordatorio de pago para reservas "pagar luego" (2 días antes del tour)
         $schedule->command('bookings:send-payment-reminders')
             ->dailyAt('13:00')

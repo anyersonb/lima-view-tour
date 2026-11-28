@@ -57,6 +57,7 @@ class RouteServiceProvider extends ServiceProvider
         // y 6 vistas de la página bloqueaban el guardado del recojo (429) y el login.
         RateLimiter::for('tracking-show', fn (Request $request) => Limit::perMinute(30)->by('tk-show|'.$request->ip()));
         RateLimiter::for('tracking-pickup', fn (Request $request) => Limit::perMinute(5)->by('tk-pickup|'.$request->ip()));
+        RateLimiter::for('tracking-recover-form', fn (Request $request) => Limit::perMinute(30)->by('tk-recover-form|'.$request->ip()));
         RateLimiter::for('tracking-ics', fn (Request $request) => Limit::perMinute(30)->by('tk-ics|'.$request->ip()));
 
         RateLimiter::for('checkout', function (Request $request) {

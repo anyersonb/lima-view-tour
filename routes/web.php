@@ -270,7 +270,7 @@ Route::prefix('{locale}')
         // van ANTES de {token}. Token inválido => 404 genérico idéntico. Nunca id ni referencia como credencial.
         Route::middleware(TrackingPrivacyHeaders::class)->group(function () {
             Route::get('/mi-reserva/recuperar', [BookingTrackingController::class, 'recoverForm'])
-                ->middleware('throttle:tracking-show')
+                ->middleware('throttle:tracking-recover-form') // propio (pentest F5): ver páginas de seguimiento no lo bloquea
                 ->name('tracking.recover');
             Route::post('/mi-reserva/recuperar', [BookingTrackingController::class, 'recover'])
                 ->middleware('throttle:tracking-recover')
