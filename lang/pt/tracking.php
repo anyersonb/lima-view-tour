@@ -118,4 +118,12 @@ return [
     'account_set_password' => 'Crie a sua senha',
     'account_set_password_text' => 'Criamos uma conta com o seu e-mail para você gerenciar as reservas. Escolha a sua própria senha com este botão (o link expira).',
     'account_set_password_expire' => 'Este link expira em :minutes minutos. Se expirar, use "Esqueci minha senha" na página de acesso.',
+
+    // Estado geral (chip do cabeçalho) e passo "operador" pendente
+    'overall_payment' => 'Pagamento pendente',
+    'overall_progress' => 'Em coordenação',
+    'overall_ready' => 'Tudo pronto',
+    'overall_completed' => 'Passeio realizado',
+    'overall_cancelled' => 'Cancelada',
+    'step_operator_wait' => 'Estamos revisando sua reserva e vamos confirmá-la.',
 ];

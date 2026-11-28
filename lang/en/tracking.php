@@ -118,4 +118,12 @@ return [
     'account_set_password' => 'Create your password',
     'account_set_password_text' => 'We created an account with your email so you can manage your bookings. Choose your own password with this button (the link expires).',
     'account_set_password_expire' => 'This link expires in :minutes minutes. If it expires, use "Forgot my password" on the login page.',
+
+    // Overall status (header chip) and pending "operator" step
+    'overall_payment' => 'Payment pending',
+    'overall_progress' => 'Being coordinated',
+    'overall_ready' => 'All set',
+    'overall_completed' => 'Tour completed',
+    'overall_cancelled' => 'Cancelled',
+    'step_operator_wait' => 'We are reviewing your booking and will confirm it.',
 ];
