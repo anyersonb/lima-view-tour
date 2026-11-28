@@ -669,6 +669,8 @@ body:has(.fx){background:#f7f2e9}
 /* Foto de una respuesta de FAQ (punto de encuentro) con su crédito. */
 .fx .faq .meeting-photo img{aspect-ratio:3/2;object-fit:cover;max-width:100%;height:auto}
 .fx .faq .meeting-photo{margin:4px 28px 14px 0}
+/* Móvil: respuesta y foto a todo el ancho, como el diseño (sin el hueco de 28px a la derecha). */
+@media(max-width:560px){.fx .faq details p{padding-right:0}.fx .faq .meeting-photo{margin-right:0}}
 
 /* Ventana de extras: casillas como el diseño (20px, esquina 4px, verde). */
 .fx .extra-option input[type=checkbox]{appearance:none;-webkit-appearance:none;width:20px;height:20px;min-width:20px;border:2px solid #15533f;border-radius:4px;background:#fff;accent-color:#15533f;margin:0;display:inline-grid;place-content:center;cursor:pointer}
