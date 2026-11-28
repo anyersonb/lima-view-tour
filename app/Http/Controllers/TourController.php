@@ -7,6 +7,7 @@ use App\Models\Region;
 use App\Models\Testimonial;
 use App\Models\Tour;
 use App\Support\BookingCalendar;
+use App\Support\TourFichaData;
 use App\Support\TourSearch;
 use App\Support\ToursSeoSections;
 use Illuminate\Support\Facades\Log;
@@ -94,17 +95,20 @@ class TourController extends Controller
             $related = Tour::published()->where('id', '!=', $tour->id)->limit(4)->get();
         }
 
+        // Reseñas propias del tour (publicadas). Se leen una sola vez: las usan la vista y el contrato de la ficha.
+        $tourReviews = $tour->testimonials()->published()->latest()->get();
+
         return view('tours.show', [
             'tour'          => $tour,
             'related'       => $related,
+            // Ficha final (28-nov-2026): datos opcionales ya resueltos con su fallback. Ver TourFichaData y
+            // .claude/proyecto/inventario-ficha-final.md (sección 4). $ficha['extras'] = extras activos del tour.
+            'ficha'         => TourFichaData::build($tour, $locale, $tourReviews),
             'testimonials'  => Testimonial::published()->featured()->orderBy('order')->limit(4)->get(),
             // Reseñas propias del tour (sección "Opiniones de nuestros viajeros").
             // published() exige is_active=true Y status=approved: las dos
             // maquetas (móvil y escritorio) consumen esta MISMA colección.
-            'tourReviews'   => $tour->testimonials()
-                ->published()
-                ->latest()
-                ->get(),
+            'tourReviews'   => $tourReviews,
             // Agregados reales (average/total/distribution) — ver firma en
             // Tour::reviewStats(). Ningún cálculo de promedios/porcentajes debe
             // hacerse en el Blade: ya vienen resueltos acá.
