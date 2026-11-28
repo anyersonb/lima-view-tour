@@ -303,6 +303,26 @@ class BookingResource extends Resource
                             ->visibleOn('edit'),
                     ]),
 
+                // ── Seguimiento del turista (página /mi-reserva/{token}) ─────
+                ...(\App\Support\BookingTracking::hasColumns() ? [
+                    Forms\Components\Section::make('Seguimiento del turista')
+                        ->description('Lo que ve el cliente en su página de seguimiento. Las marcas "Reserva confirmada" y "Recojo y horario confirmados" se mueven con los botones de la fila (menú Seguimiento) en la lista de reservas.')
+                        ->columns(2)
+                        ->visibleOn('edit')
+                        ->schema([
+                            Forms\Components\Placeholder::make('tracking_url_view')
+                                ->label('Enlace de seguimiento')
+                                ->content(fn (?Booking $record): string => $record ? (string) $record->trackingUrl() : '')
+                                ->columnSpanFull(),
+                            Forms\Components\Textarea::make('public_note')
+                                ->label('Mensaje visible al turista (opcional)')
+                                ->helperText('Aparece destacado en la página de seguimiento de esta reserva. No pongas datos internos.')
+                                ->maxLength(1000)
+                                ->rows(3)
+                                ->columnSpanFull(),
+                        ]),
+                ] : []),
+
                 // ── Recojo y notas ──────────────────────────────────────────
                 Forms\Components\Section::make('Recojo y notas')
                     ->columns(2)
@@ -436,6 +456,28 @@ class BookingResource extends Resource
                         'confirmed', 'completed' => 'success',
                         'cancelled' => 'danger',
                         default => 'warning',
+                    }),
+                // Paso de la línea de tiempo que ve el turista (seguimiento de la compra).
+                Tables\Columns\TextColumn::make('tracking_step')
+                    ->label('Seguimiento')
+                    ->badge()
+                    ->visible(fn (): bool => \App\Support\BookingTracking::hasColumns())
+                    ->state(function (Booking $record): string {
+                        $tl = \App\Support\BookingTracking::timeline($record);
+
+                        return match (true) {
+                            $tl['cancelled'] => 'Cancelada',
+                            $tl['completed'] => 'Realizado',
+                            $record->logistics_confirmed_at !== null => 'Recojo y horario OK',
+                            $record->operator_confirmed_at !== null => 'Confirmada · falta recojo/horario',
+                            default => 'Por confirmar',
+                        };
+                    })
+                    ->color(fn (string $state): string => match ($state) {
+                        'Cancelada' => 'danger',
+                        'Realizado', 'Recojo y horario OK' => 'success',
+                        'Por confirmar' => 'warning',
+                        default => 'info',
                     }),
                 Tables\Columns\TextColumn::make('payment_status')
                     ->label('Pago')
@@ -865,6 +907,112 @@ class BookingResource extends Resource
                                 ->send();
                         }
                     }),
+                // ── Seguimiento del turista (página /mi-reserva/{token}) ─────
+                Tables\Actions\ActionGroup::make([
+                    Tables\Actions\Action::make('trackingLink')
+                        ->label('Ver enlace de seguimiento')
+                        ->icon('heroicon-o-link')
+                        ->modalHeading('Enlace de seguimiento del turista')
+                        ->modalDescription('Compartido por todas las reservas de la misma compra. Selecciónalo y cópialo (Ctrl+C).')
+                        ->modalSubmitAction(false)
+                        ->modalCancelActionLabel('Cerrar')
+                        ->fillForm(fn (Booking $record): array => ['url' => (string) $record->trackingUrl()])
+                        ->form([
+                            Forms\Components\TextInput::make('url')
+                                ->label('Enlace')
+                                ->readOnly()
+                                ->extraInputAttributes(['onfocus' => 'this.select()']),
+                        ])
+                        ->action(fn () => null),
+                    Tables\Actions\Action::make('confirmBooking')
+                        ->label('Confirmar reserva')
+                        ->icon('heroicon-o-check-badge')
+                        ->color('success')
+                        ->visible(fn (Booking $record): bool => $record->operator_confirmed_at === null
+                            && $record->status !== 'cancelled'
+                            && in_array($record->payment_status, ['paid', 'partial'], true))
+                        ->requiresConfirmation()
+                        ->modalHeading('Confirmar reserva')
+                        ->modalDescription('Marca "Reserva confirmada por el operador" en la página de seguimiento del turista.')
+                        ->action(function (Booking $record): void {
+                            abort_unless(auth()->check(), 403);
+
+                            \App\Support\BookingTracking::confirmOperator($record);
+
+                            \Filament\Notifications\Notification::make()->success()->title('Reserva confirmada')->send();
+                        }),
+                    Tables\Actions\Action::make('confirmLogistics')
+                        ->label('Recojo y horario confirmados')
+                        ->icon('heroicon-o-clock')
+                        ->color('success')
+                        ->visible(fn (Booking $record): bool => $record->logistics_confirmed_at === null
+                            && $record->status !== 'cancelled'
+                            && in_array($record->payment_status, ['paid', 'partial'], true))
+                        ->modalHeading('Recojo y horario confirmados')
+                        ->modalDescription('Marca "Horario y recojo coordinados" en la página de seguimiento del turista. Revisa antes el hotel de recojo y el horario.')
+                        ->modalSubmitActionLabel('Confirmar')
+                        ->form([
+                            Forms\Components\Toggle::make('notify')
+                                ->label('Avisar al turista por correo')
+                                ->helperText('Envía el correo "Horario y recojo confirmados" con el enlace de seguimiento.')
+                                ->default(true),
+                            Forms\Components\Textarea::make('public_note')
+                                ->label('Mensaje para el turista (opcional)')
+                                ->helperText('Se muestra en su página de seguimiento y en el correo (por ejemplo: "Te recogemos a las 7:10 en el lobby").')
+                                ->maxLength(1000)
+                                ->rows(3)
+                                ->default(fn (Booking $record): ?string => $record->public_note),
+                        ])
+                        ->action(function (Booking $record, array $data): void {
+                            abort_unless(auth()->check(), 403);
+
+                            try {
+                                \App\Support\BookingTracking::confirmLogistics(
+                                    $record,
+                                    $data['public_note'] ?? null,
+                                    (bool) ($data['notify'] ?? false),
+                                );
+
+                                \Filament\Notifications\Notification::make()
+                                    ->success()
+                                    ->title(($data['notify'] ?? false) ? 'Confirmado y turista avisado' : 'Recojo y horario confirmados')
+                                    ->send();
+                            } catch (\Throwable $e) {
+                                \Illuminate\Support\Facades\Log::warning('booking.logistics_confirm.failed', [
+                                    'by' => auth()->id(),
+                                    'booking' => $record->reference,
+                                    'message' => $e->getMessage(),
+                                ]);
+                                \Filament\Notifications\Notification::make()
+                                    ->warning()
+                                    ->title('Quedó confirmado, pero no se pudo enviar el correo')
+                                    ->body('Revisa la dirección del cliente o avísale por WhatsApp. El detalle quedó en el registro.')
+                                    ->send();
+                            }
+                        }),
+                    Tables\Actions\Action::make('regenerateTrackingLink')
+                        ->label('Regenerar enlace')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('danger')
+                        ->requiresConfirmation()
+                        ->modalHeading('Regenerar enlace de seguimiento')
+                        ->modalDescription('El enlace actual dejará de funcionar para TODAS las reservas de esta compra. Úsalo si el enlace se filtró. Luego puedes reenviar el correo de confirmación para que el cliente reciba el nuevo.')
+                        ->action(function (Booking $record): void {
+                            abort_unless(auth()->check(), 403);
+
+                            $new = \App\Support\BookingTracking::regenerate($record);
+
+                            \Filament\Notifications\Notification::make()
+                                ->success()
+                                ->title('Enlace regenerado')
+                                ->body($new ? (string) $record->trackingUrl() : 'Falta correr la migración de seguimiento.')
+                                ->persistent()
+                                ->send();
+                        }),
+                ])
+                    ->label('Seguimiento')
+                    ->icon('heroicon-o-map-pin')
+                    ->visible(fn (): bool => \App\Support\BookingTracking::hasColumns()),
                 Tables\Actions\EditAction::make(),
             ])
             ->bulkActions([
