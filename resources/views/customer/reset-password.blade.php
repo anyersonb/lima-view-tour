@@ -1,5 +1,14 @@
 @extends('layouts.app')
 
+@php
+    // Pentest 28-nov-2026 (F3): la URL lleva el token de restablecimiento y el correo.
+    // Igual que el seguimiento: noindex, sin GTM/Pixel/WhatsApp flotante, GA con ruta anonimizada
+    // y canonical/og:url sin el secreto (layouts/app.blade.php). Cabeceras: TrackingPrivacyHeaders.
+    $forceNoindex = true;
+    $trackingPage = true;
+    $trackingPath = '/recuperar';
+@endphp
+
 @section('title')
     {{ __('customer.new_password_title') }} — Lima View Tours
 @endsection

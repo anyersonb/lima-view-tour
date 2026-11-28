@@ -37,6 +37,13 @@
     $googleVerify = $settings['seo_google_site_verification'] ?? null;
     $bingVerify = $settings['seo_bing_site_verification'] ?? null;
 
+    // Páginas con un secreto en la URL ($trackingPage: seguimiento /mi-reserva/{token}, restablecimiento
+    // /recuperar/{token}?email=). $trackingPath es la ruta pública SIN el secreto: se usa en canonical,
+    // og:url y como page_path anonimizado de GA; no se emiten hreflang (pentest 28-nov-2026, F3/F8).
+    $trackingPage = $trackingPage ?? false;
+    $trackingPath = $trackingPath ?? '/mi-reserva';
+    $trackingCanonical = $trackingPage ? url('/'.$locale.$trackingPath) : null;
+
 @endphp
 <!DOCTYPE html>
 <html lang="{{ $locale }}" dir="ltr" class="no-js">
@@ -74,8 +81,10 @@
         <meta name="msvalidate.01" content="{{ $bingVerify }}">
     @endif
 
-    <link rel="canonical" href="{{ url()->current() }}">
-    @if ($localizedAlternates)
+    <link rel="canonical" href="{{ $trackingCanonical ?? url()->current() }}">
+    @if ($trackingPage)
+        {{-- Sin hreflang: llevarían el token/correo de la URL actual (F8). --}}
+    @elseif ($localizedAlternates)
         {{-- 2026-09-24: $localizedAlternates puede traer solo un subconjunto
              de idiomas (blog: una nota sin traducir a EN/PT no debe listarse
              en hreflang). Antes eran 3 líneas fijas asumiendo que las 3 claves
@@ -121,7 +130,7 @@
     <meta property="og:site_name" content="{{ $siteName }}">
     <meta property="og:title" content="{{ $title }}">
     <meta property="og:description" content="{{ $description }}">
-    <meta property="og:url" content="{{ url()->current() }}">
+    <meta property="og:url" content="{{ $trackingCanonical ?? url()->current() }}">
     <meta property="og:image" content="{{ $ogImage }}">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
@@ -238,7 +247,7 @@
         <script>
             gtag('js', new Date());
             {{-- Seguimiento con token ($trackingPage): GA recibe una ruta anonimizada, nunca el token. --}}
-            gtag('config', '{{ $gaId }}', { anonymize_ip: true @if ($trackingPage ?? false), page_path: '/mi-reserva/*', page_location: location.origin + '/mi-reserva/*' @endif });
+            gtag('config', '{{ $gaId }}', { anonymize_ip: true @if ($trackingPage), page_path: '{{ $trackingPath }}/*', page_location: location.origin + '{{ $trackingPath }}/*' @endif });
         </script>
     @endif
 

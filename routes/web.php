@@ -307,9 +307,13 @@ Route::prefix('{locale}')
             ->middleware('throttle:5,1')
             ->name('customer.password.email');
 
-        Route::get('/recuperar/{token}', [ResetPasswordController::class, 'showForm'])->name('customer.password.reset');
+        // Pentest F3: la URL lleva token de restablecimiento + correo -> mismas cabeceras que el seguimiento
+        // (noindex, no-store, no-referrer). La vista además marca $trackingPage (sin GTM/Pixel, GA anonimizado).
+        Route::get('/recuperar/{token}', [ResetPasswordController::class, 'showForm'])
+            ->middleware(TrackingPrivacyHeaders::class)
+            ->name('customer.password.reset');
         Route::post('/recuperar/reset', [ResetPasswordController::class, 'reset'])
-            ->middleware('throttle:5,1')
+            ->middleware(['throttle:5,1', TrackingPrivacyHeaders::class])
             ->name('customer.password.update');
 
         // Protected customer routes
