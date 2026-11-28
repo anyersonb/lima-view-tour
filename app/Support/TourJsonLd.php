@@ -56,8 +56,8 @@ final class TourJsonLd
 
             $entities[] = [
                 '@type' => 'Question',
-                'name' => $q,
-                'acceptedAnswer' => ['@type' => 'Answer', 'text' => $a],
+                'name' => RichText::plain($q),
+                'acceptedAnswer' => ['@type' => 'Answer', 'text' => RichText::plain($a)],
             ];
         }
 

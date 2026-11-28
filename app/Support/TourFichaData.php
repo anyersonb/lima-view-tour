@@ -42,11 +42,22 @@ final class TourFichaData
         $waUrl = $waDigits ? 'https://wa.me/'.$waDigits.'?text='.rawurlencode($waText) : null;
         $hasIncludes = self::cleanList($tour->localized('includes', $locale)) !== [] || self::cleanList($tour->localized('excludes', $locale)) !== [];
 
+        $itinerary = self::itinerary($tour, $locale);
+        $pickup = self::pickup($tour, $locale, $pickupIncluded, $notes, $waUrl);
+        // Secciones que de verdad se pintan: un acceso rápido nunca debe apuntar a un ancla inexistente.
+        $available = array_keys(array_filter([
+            'reserva' => true,
+            'itinerario' => $itinerary !== [],
+            'incluye' => $hasIncludes,
+            'recojo' => $pickup !== null,
+            'preguntas' => $faqs !== [],
+        ]));
+
         return [
-            'quick_access' => self::quickAccess($tour, $locale, $pickupIncluded, $hasIncludes),
+            'quick_access' => self::quickAccess($tour, $locale, $available, $pickupIncluded),
             'difficulty' => self::difficulty($tour, $locale),
-            'itinerary' => self::itinerary($tour, $locale),
-            'pickup' => self::pickup($tour, $locale, $pickupIncluded, $notes, $waUrl),
+            'itinerary' => $itinerary,
+            'pickup' => $pickup,
             'includes' => self::cleanList($tour->localized('includes', $locale)),
             'excludes' => self::cleanList($tour->localized('excludes', $locale)),
             'recommendations' => self::lines($tour->localized('recommendations', $locale)),
@@ -93,7 +104,8 @@ final class TourFichaData
 
     // ───────────────────────── accesos rápidos ─────────────────────────
 
-    private static function quickAccess(Tour $tour, string $locale, bool $pickupIncluded, bool $hasIncludes): array
+    /** @param  list<string>  $available  claves de ANCHORS cuya sección existe en la página */
+    private static function quickAccess(Tour $tour, string $locale, array $available, bool $pickupIncluded): array
     {
         $rows = $tour->localized('quick_access', $locale);
         $out = [];
@@ -103,6 +115,9 @@ final class TourFichaData
                 continue;
             }
             $target = isset(self::ANCHORS[$r['target'] ?? '']) ? $r['target'] : 'itinerario';
+            if (! in_array($target, $available, true)) {
+                $target = 'reserva'; // la sección elegida no existe en este tour: lleva a la reserva
+            }
             $out[] = [
                 'label' => $label,
                 'detail' => trim((string) ($r['detail'] ?? '')) ?: null,
@@ -120,7 +135,10 @@ final class TourFichaData
         // Fallback: duración, recojo e idioma / tipo de grupo, como la ficha anterior.
         $fallback = [];
         if ($pickupIncluded) {
-            $fallback[] = ['label' => __('ficha_final.quick.pickup', [], $locale), 'detail' => __('ficha_final.quick.pickup_detail', [], $locale), 'target' => 'recojo'];
+            // El recojo incluido es una promesa real: el chip se mantiene; si la tarjeta #recojo no se pinta
+            // (sin textos ni notas), lleva a la reserva en vez de a un ancla inexistente.
+            $hasPickupCard = in_array('recojo', $available, true);
+            $fallback[] = ['label' => __('ficha_final.quick.pickup', [], $locale), 'detail' => $hasPickupCard ? __('ficha_final.quick.pickup_detail', [], $locale) : null, 'target' => $hasPickupCard ? 'recojo' : 'reserva'];
         }
         $duration = TourListing::durationLabel($tour->duration, $locale);
         if ($duration) {
