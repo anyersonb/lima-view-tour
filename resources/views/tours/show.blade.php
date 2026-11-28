@@ -1280,7 +1280,7 @@
                 <div class="cancel-note"><strong>✓ {{ __('ficha_final.book.cancel_free') }}</strong><span>{{ __('ficha_final.book.cancel_text') }}@if (! empty($cancel['policy_url'])) <a href="{{ $cancel['policy_url'] }}">{{ __('ficha_final.book.cancel_link') }} ↗</a>@endif</span></div>
                 @endif
                 @if ($socialProof !== null)
-                <p class="booking-foot" data-ga-view="social_proof_view" data-ga-count="{{ $socialProof }}"><span aria-hidden="true">✔</span> {{ $socialProof }} {{ __('ui.travelers_booked_week') }}</p>
+                <p class="booking-foot" data-ga-view="social_proof_view" data-ga-count="{{ $socialProof }}"><span aria-hidden="true">✔</span> <strong>{{ $socialProof }}</strong> {{ __('ui.travelers_booked_week') }}</p>
                 @endif
             </div>
         </aside>

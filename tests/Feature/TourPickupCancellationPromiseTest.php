@@ -34,8 +34,7 @@ class TourPickupCancellationPromiseTest extends TestCase
     {
         $html = $this->show($this->tour(['pickup_included' => true, 'free_cancellation' => true]));
 
-        $this->assertStringContainsString('Recojo incluido', $html);
-        $this->assertStringContainsString('Desde tu hotel', $html);
+        $this->assertStringContainsString('Recojo en hotel', $html);
         $this->assertStringContainsString('Cancelación gratuita', $html);
     }
 
@@ -43,7 +42,7 @@ class TourPickupCancellationPromiseTest extends TestCase
     {
         $tour = $this->tour(['pickup_included' => false, 'free_cancellation' => true]);
 
-        foreach (['es' => ['Recojo incluido', 'Desde tu hotel'], 'en' => ['Pickup included', 'From your hotel'], 'pt' => ['Coleta incluída']] as $locale => $texts) {
+        foreach (['es' => ['Recojo en hotel'], 'en' => ['Hotel pickup'], 'pt' => ['Embarque no hotel']] as $locale => $texts) {
             $html = $this->show($tour, $locale);
             foreach ($texts as $text) {
                 $this->assertStringNotContainsString($text, $html, "$locale still promises: $text");
@@ -61,7 +60,7 @@ class TourPickupCancellationPromiseTest extends TestCase
             $this->assertStringNotContainsString($text, $this->show($tour, $locale), "$locale still promises: $text");
         }
 
-        $this->assertStringContainsString('Recojo incluido', $this->show($tour));
+        $this->assertStringContainsString('Recojo en hotel', $this->show($tour));
     }
 
     public function test_cart_asks_for_pickup_only_when_a_tour_has_pickup(): void

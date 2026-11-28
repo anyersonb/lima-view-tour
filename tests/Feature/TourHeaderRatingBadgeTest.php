@@ -75,11 +75,11 @@ class TourHeaderRatingBadgeTest extends TestCase
         $stats = $tour->fresh()->reviewStats();
         $this->assertSame(3, $stats['total']);
 
-        $this->assertStringContainsString(__('ui.verified_reviews'), $html);
-        $this->assertStringContainsString((string) $stats['average'], $html);
-        $this->assertStringContainsString('(3 '.__('ui.verified_reviews').')', $html);
+        // Ficha final: cápsula bajo la galería "★★★★★ 4,7 3 reseñas del tour →" (decimal con coma en español).
+        $this->assertStringContainsString(number_format((float) $stats['average'], 1, ',', ''), $html);
+        $this->assertStringContainsString('3 '.__('ficha_final.rating_link_plural'), $html);
         // El número legacy sucio (30) no debe aparecer donde antes se pintaba.
-        $this->assertStringNotContainsString('(30 '.__('ui.verified_reviews').')', $html);
+        $this->assertStringNotContainsString('30 '.__('ficha_final.rating_link_plural'), $html);
     }
 
     public function test_related_tours_section_hides_when_no_other_published_tour_exists(): void
