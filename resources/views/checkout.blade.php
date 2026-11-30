@@ -90,7 +90,7 @@
 @section('body_class', 'lvt-page-checkout lvt-page-checkout-final')
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261130c">
+<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261130d">
 @endpush
 
 @section('content')
@@ -274,7 +274,7 @@
                         $showFullOnlyNotice = $checkout['full_only'] && ! \App\Support\PaymentPlan::onlyFull();
                     @endphp
                     <fieldset class="cf-paymode" id="cf-paymode">
-                        <legend class="cf-paymode-title" id="cf-paymode-title">{{ __('checkout_ui.cf_paymode_title') }}</legend>
+                        <legend class="cf-paymode-title" id="cf-paymode-title">{{ count($allowedModes) > 1 ? __('checkout_ui.cf_paymode_title') : __('checkout_ui.cf_paymode_title_single') }}</legend>
                         @foreach ($allowedModes as $mode)
                             {{-- Una sola modalidad permitida (salida < 48 h o interruptor de emergencia): fila informativa, sin radio. --}}
                             <label class="cf-paymode-option">
@@ -498,5 +498,5 @@
 <script src="https://www.paypal.com/sdk/js?client-id={{ $paypalClientId }}&currency=USD&intent=capture&locale={{ $paypalLocale }}&components=buttons&disable-funding=card,credit,paylater" data-namespace="paypal_sdk" defer></script>
 @endif
 <script>window.LVT_CF = {!! json_encode($cfConfig, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!};</script>
-<script src="{{ asset('js/checkout-final.js') }}?v=20261130c" defer></script>
+<script src="{{ asset('js/checkout-final.js') }}?v=20261130d" defer></script>
 @endpush

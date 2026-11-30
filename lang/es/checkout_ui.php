@@ -178,6 +178,7 @@ return [
     'cf_pay_total' => 'Total de la reserva · USD',
     'cf_pay_today' => 'Pagas hoy',
     'cf_paymode_title' => 'Elige cómo pagar',
+    'cf_paymode_title_single' => 'Forma de pago',
     'cf_paymode_full' => 'Paga el 100% hoy',
     'cf_paymode_full_desc' => 'Sin saldo pendiente',
     'cf_paymode_today' => 'hoy',
