@@ -113,21 +113,46 @@ class BlogRelatedCtaTest extends TestCase
 
     public function test_comando_asigna_solo_vacios_y_dry_no_guarda(): void
     {
-        $tour = $this->tour();
-        $a = $this->mkPost();
-        $b = $this->mkPost(['slug' => 'catacumbas-de-lima', 'title_es' => 'Catacumbas de Lima']);
-        $c = $this->mkPost(['slug' => 'mejor-epoca-machu-picchu', 'title_es' => 'Mejor época', 'related_tour_id' => $tour->id]);
-        Tour::factory()->create(['slug' => 'machu-picchu-full-day']);
+        $tour = $this->tour(['slug' => 'las-enigmaticas-lineas-de-nazca-el-oasis-de-huacachina']);
+        $a = $this->mkPost(['slug' => 'lineas-de-nazca-que-son-y-como-verlas']);
+        $c = $this->mkPost(['slug' => 'mejor-epoca-para-visitar-machu-picchu', 'title_es' => 'Mejor época', 'related_tour_id' => $tour->id]);
+        $other = Tour::factory()->create(['slug' => 'machu-picchu-2-dias-1-noches']);
 
         $this->artisan('lvt:blog-related-cta', ['--dry' => true])->assertSuccessful();
         $this->assertNull($a->fresh()->related_tour_id);
 
         $this->artisan('lvt:blog-related-cta')->assertSuccessful();
         $this->assertSame($tour->id, $a->fresh()->related_tour_id);
-        $this->assertNull($b->fresh()->related_tour_id);          // su tour destino no existe en este test
         $this->assertSame($tour->id, $c->fresh()->related_tour_id); // no se pisa lo existente
+        $this->assertNotSame($other->id, $c->fresh()->related_tour_id);
 
         $this->artisan('lvt:blog-related-cta')->assertSuccessful(); // idempotente
         $this->assertSame($tour->id, $a->fresh()->related_tour_id);
+    }
+
+    public function test_comando_primario_despublicado_usa_respaldo(): void
+    {
+        $backup = Tour::factory()->create(['slug' => 'tour-privado-huacachina-islas-ballestas-atardecer-buggy-can-am']);
+        Tour::factory()->create(['slug' => 'tour-de-dia-completo-al-oasis-de-huacachina-islas-ballestas-en-paracas-2', 'is_published' => false]);
+        $p = $this->mkPost(['slug' => 'como-llegar-a-huacachina-desde-lima', 'title_es' => 'Cómo llegar a Huacachina']);
+
+        $this->artisan('lvt:blog-related-cta')->assertSuccessful();
+        $this->assertSame($backup->id, $p->fresh()->related_tour_id);
+    }
+
+    public function test_comando_categoria_y_omite_si_no_hay_destino(): void
+    {
+        $lima = Region::create(['slug' => 'lima', 'name_es' => 'Lima', 'is_active' => true]);
+        $food = $this->mkPost(['slug' => 'comida-tipica-de-lima-que-comer', 'title_es' => 'Comida']);
+        $cat = $this->mkPost(['slug' => 'catacumbas-de-lima-convento-san-francisco', 'title_es' => 'Catacumbas']);
+        $nazca = $this->mkPost(['slug' => 'lineas-de-nazca-que-son-y-como-verlas']); // sin tour ni categoría ica
+
+        $this->artisan('lvt:blog-related-cta')->assertSuccessful();
+
+        $this->assertSame($lima->id, $food->fresh()->related_region_id);
+        $this->assertNull($food->fresh()->related_tour_id);
+        $this->assertSame($lima->id, $cat->fresh()->related_region_id); // primario ausente -> categoría Lima
+        $this->assertNull($nazca->fresh()->related_tour_id);
+        $this->assertNull($nazca->fresh()->related_region_id);
     }
 }

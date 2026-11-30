@@ -21,41 +21,61 @@ class BlogRelatedCta extends Command
     protected $description = 'Asigna el tour/categoría relacionado (CTA) a los artículos objetivo del blog (solo campos vacíos)';
 
     /**
-     * PROPUESTA, VALIDAR con el cliente/SEO (no hay spec-seo.md aún).
-     * Cada fila: palabras que deben aparecer TODAS en el slug del artículo
-     * (ES/EN/PT) => destino ['tour' => slug] o ['region' => slug].
+     * Mapa del item 6 de spec-seo.md (slugs REALES de prod).
+     * 'slug' = slug ES exacto del artículo; 'keys' = fallback por palabras clave
+     * (TODAS deben aparecer en el slug ES/EN/PT). 'to' = destinos por orden:
+     * el primero que exista (el tour, además, publicado) gana; el resto es respaldo.
      */
     private const MAP = [
-        'Líneas de Nazca'              => ['keys' => ['nazca'],                  'to' => ['tour' => 'nazca-full-day']],
-        'Desierto en Perú'             => ['keys' => ['desierto'],               'to' => ['region' => 'ica']],
-        'Ruinas y pirámides en Lima'   => ['keys' => ['ruinas', 'piramides'],    'to' => ['tour' => 'lima-ancestral-colonial']],
-        'Catacumbas de Lima'           => ['keys' => ['catacumbas'],             'to' => ['tour' => 'city-tour-lima-catacumbas']],
-        'Comida típica de Lima'        => ['keys' => ['comida'],                 'to' => ['region' => 'lima']],
-        'Cómo llegar a Huacachina'     => ['keys' => ['huacachina'],             'to' => ['tour' => 'huacachina-paracas-full-day']],
-        'Mejor época para Machu Picchu' => ['keys' => ['machu', 'epoca'],        'to' => ['tour' => 'machu-picchu-full-day']],
+        'Líneas de Nazca' => ['slug' => 'lineas-de-nazca-que-son-y-como-verlas', 'keys' => ['nazca'], 'to' => [
+            ['tour' => 'las-enigmaticas-lineas-de-nazca-el-oasis-de-huacachina'], ['region' => 'ica'],
+        ]],
+        'Desierto en Perú' => ['slug' => 'desierto-en-peru-oasis-dunas', 'keys' => ['desierto'], 'to' => [
+            ['tour' => 'tour-oasis-huacachina-picnic-atardecer-buggy'], ['region' => 'ica'],
+        ]],
+        'Ruinas y pirámides en Lima' => ['slug' => 'ruinas-y-piramides-en-lima', 'keys' => ['ruinas', 'piramides'], 'to' => [
+            ['tour' => 'excursion-al-santuario-de-pachacamac-museo-con-recojo-a-hotel'], ['region' => 'lima'],
+        ]],
+        'Catacumbas de Lima' => ['slug' => 'catacumbas-de-lima-convento-san-francisco', 'keys' => ['catacumbas'], 'to' => [
+            ['tour' => 'city-tour-en-lima-con-visita-a-las-catacumbas'], ['region' => 'lima'],
+        ]],
+        'Comida típica de Lima' => ['slug' => 'comida-tipica-de-lima-que-comer', 'keys' => ['comida'], 'to' => [
+            ['region' => 'lima'], ['tour' => 'full-day-lima-ancestral-colonial-y-moderna'],
+        ]],
+        'Cómo llegar a Huacachina' => ['slug' => 'como-llegar-a-huacachina-desde-lima', 'keys' => ['huacachina'], 'to' => [
+            ['tour' => 'tour-de-dia-completo-al-oasis-de-huacachina-islas-ballestas-en-paracas-2'],
+            ['tour' => 'tour-privado-huacachina-islas-ballestas-atardecer-buggy-can-am'],
+        ]],
+        'Mejor época para Machu Picchu' => ['slug' => 'mejor-epoca-para-visitar-machu-picchu', 'keys' => ['machu', 'epoca'], 'to' => [
+            ['tour' => 'machu-picchu-2-dias-1-noches'], ['tour' => 'conoce-machu-picchu-si-no-tienes-entrada'], ['region' => 'cusco'],
+        ]],
     ];
 
     public function handle(): int
     {
         $dry = (bool) $this->option('dry');
         $this->info($dry ? 'Modo --dry: no se guarda nada.' : 'Aplicando cambios.');
-        $this->warn('Mapa = PROPUESTA, validar antes de usar en producción.');
 
         $posts = BlogPost::query()->get();
         $changed = 0;
 
         foreach (self::MAP as $name => $row) {
-            $matches = $posts->filter(function (BlogPost $p) use ($row): bool {
-                $slugs = strtolower(implode(' ', array_filter([$p->slug, $p->slug_en, $p->slug_pt])));
+            $matches = $posts->filter(fn (BlogPost $p): bool => $p->slug === $row['slug']);
 
-                foreach ($row['keys'] as $k) {
-                    if (! str_contains($slugs, $k)) {
-                        return false;
+            if ($matches->isEmpty()) {
+                // Fallback por palabras clave en el slug ES/EN/PT.
+                $matches = $posts->filter(function (BlogPost $p) use ($row): bool {
+                    $slugs = strtolower(implode(' ', array_filter([$p->slug, $p->slug_en, $p->slug_pt])));
+
+                    foreach ($row['keys'] as $k) {
+                        if (! str_contains($slugs, $k)) {
+                            return false;
+                        }
                     }
-                }
 
-                return true;
-            });
+                    return true;
+                });
+            }
 
             if ($matches->count() !== 1) {
                 $this->warn("[omitido] {$name}: " . ($matches->isEmpty() ? 'no hay artículo con ese slug' : 'varios artículos coinciden (' . $matches->pluck('slug')->implode(', ') . ')'));
@@ -70,19 +90,39 @@ class BlogRelatedCta extends Command
                 continue;
             }
 
-            if (isset($row['to']['tour'])) {
-                $target = Tour::where('slug', $row['to']['tour'])->first();
-                $col = 'related_tour_id';
-                $desc = 'tour ' . $row['to']['tour'];
-            } else {
-                $target = Region::where('slug', $row['to']['region'])->first();
-                $col = 'related_region_id';
-                $desc = 'categoría ' . $row['to']['region'];
+            $target = null;
+            $col = null;
+            $desc = '';
+            $skipped = [];
+
+            foreach ($row['to'] as $i => $opt) {
+                if (isset($opt['tour'])) {
+                    $found = Tour::where('slug', $opt['tour'])->where('is_published', true)->first();
+                    $label = 'tour ' . $opt['tour'];
+                    $c = 'related_tour_id';
+                } else {
+                    $found = Region::where('slug', $opt['region'])->first();
+                    $label = 'categoría ' . $opt['region'];
+                    $c = 'related_region_id';
+                }
+
+                if ($found) {
+                    $target = $found;
+                    $col = $c;
+                    $desc = $label . ($i === 0 ? ' (recomendado)' : ' (respaldo)');
+                    break;
+                }
+
+                $skipped[] = $label;
             }
 
             if (! $target) {
-                $this->warn("[omitido] {$post->slug}: no existe el destino ({$desc})");
+                $this->warn("[omitido] {$post->slug}: ningún destino existe/publicado (" . implode(', ', $skipped) . ')');
                 continue;
+            }
+
+            if ($skipped) {
+                $desc .= ', porque no existe/publicado: ' . implode(', ', $skipped);
             }
 
             $this->info("[asignar] {$post->slug} -> {$desc}");
