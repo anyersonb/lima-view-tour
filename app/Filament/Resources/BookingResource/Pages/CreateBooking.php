@@ -13,6 +13,11 @@ class CreateBooking extends CreateRecord
 {
     protected static string $resource = BookingResource::class;
 
+    protected function mutateFormDataBeforeCreate(array $data): array
+    {
+        return BookingResource::applyManualPaidAmounts($data);
+    }
+
     /**
      * Tras crear la reserva desde el panel, envía el correo de confirmación
      * al cliente y la notificación al administrador (salvo que se haya

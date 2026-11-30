@@ -282,7 +282,7 @@ final class BookingTracking
                 'cancelled' => true,
                 'completed' => false,
                 'steps' => [
-                    ['key' => $paid ? 'paid' : 'paid_pending', 'state' => $paid ? 'done' : 'waiting', 'at' => $paid ? $booking->created_at : null],
+                    ['key' => $paid ? 'paid' : 'paid_pending', 'state' => $paid ? 'done' : 'waiting', 'at' => $paid ? $booking->firstPaymentAt() : null],
                     ['key' => 'cancelled', 'state' => 'done', 'at' => null],
                 ],
                 'now' => 'cancelled',
@@ -321,7 +321,7 @@ final class BookingTracking
             }
 
             $at = match ($key) {
-                'paid' => $paid ? $booking->created_at : null,
+                'paid' => $paid ? $booking->firstPaymentAt() : null,
                 'operator' => $booking->operator_confirmed_at,
                 'logistics' => $booking->logistics_confirmed_at,
                 default => null,

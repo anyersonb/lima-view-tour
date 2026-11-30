@@ -14,9 +14,10 @@ return new class extends Migration
      * Aditiva y nullable. El poblado en adelante lo hace Booking::booted() (evento saving).
      *
      * Backfill (solo filas con paid_at NULL, idempotente, sin tocar otras columnas):
-     *  - paid/partial con link de pago pagado -> menor payment_links.paid_at de esa reserva
-     *  - paid/partial sin link pagado          -> created_at (en la web full/deposit se crean al cobrar)
-     *  - pending/failed/refunded sin pago      -> NULL
+     *  - paid/partial/refunded con link de cobro INICIAL pagado (purpose <> 'balance') -> menor paid_at de esos links
+     *    (los links de SALDO nunca cuentan: su fecha es la del saldo, no la del primer dinero)
+     *  - paid/partial/refunded sin ese link  -> created_at (en la web full/deposit se crean al cobrar)
+     *  - pending/failed                      -> NULL
      */
     public function up(): void
     {
@@ -29,20 +30,21 @@ return new class extends Migration
         // 1) Con link de pago pagado: la fecha más antigua.
         $viaLink = 0;
         if (Schema::hasTable('payment_links') && Schema::hasColumn('payment_links', 'booking_id')) {
+            $notBalance = Schema::hasColumn('payment_links', 'purpose') ? " AND {ALIAS}.purpose <> 'balance'" : '';
             $viaLink = DB::update(
                 "UPDATE bookings
                  SET paid_at = (SELECT MIN(pl.paid_at) FROM payment_links pl
-                                WHERE pl.booking_id = bookings.id AND pl.paid_at IS NOT NULL)
-                 WHERE paid_at IS NULL AND payment_status IN ('paid', 'partial')
+                                WHERE pl.booking_id = bookings.id AND pl.paid_at IS NOT NULL".str_replace('{ALIAS}', 'pl', $notBalance).")
+                 WHERE paid_at IS NULL AND payment_status IN ('paid', 'partial', 'refunded')
                    AND EXISTS (SELECT 1 FROM payment_links pl2
-                               WHERE pl2.booking_id = bookings.id AND pl2.paid_at IS NOT NULL)"
+                               WHERE pl2.booking_id = bookings.id AND pl2.paid_at IS NOT NULL".str_replace('{ALIAS}', 'pl2', $notBalance).")"
             );
         }
 
         // 2) El resto de pagadas/adelanto: created_at.
         $viaCreated = DB::update(
             "UPDATE bookings SET paid_at = created_at
-             WHERE paid_at IS NULL AND payment_status IN ('paid', 'partial') AND created_at IS NOT NULL"
+             WHERE paid_at IS NULL AND payment_status IN ('paid', 'partial', 'refunded') AND created_at IS NOT NULL"
         );
 
         Log::info('bookings.paid_at.backfill', ['via_payment_link' => $viaLink, 'via_created_at' => $viaCreated]);

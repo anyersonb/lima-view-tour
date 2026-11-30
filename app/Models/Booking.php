@@ -150,6 +150,12 @@ class Booking extends Model
         return $has ??= \Illuminate\Support\Facades\Schema::hasColumn('bookings', 'paid_at');
     }
 
+    /** Momento del primer pago: paid_at, o created_at si aún no existe la columna / el dato. */
+    public function firstPaymentAt(): ?Carbon
+    {
+        return (static::hasPaidAtColumn() ? $this->paid_at : null) ?? $this->created_at;
+    }
+
     public function tour(): BelongsTo
     {
         return $this->belongsTo(Tour::class);

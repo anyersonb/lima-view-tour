@@ -17,6 +17,11 @@ class EditBooking extends EditRecord
         ];
     }
 
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        return BookingResource::applyManualPaidAmounts($data, $this->record);
+    }
+
     /**
      * Reconstruye el toggle "tour personalizado" al abrir una reserva:
      * si no tiene tour del catálogo (tour_id null), es un tour manual.

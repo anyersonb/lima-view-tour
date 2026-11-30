@@ -73,6 +73,36 @@ class BookingResource extends Resource
         ];
     }
 
+    /**
+     * Marcar "Pagado" a mano en el formulario del admin (crear o editar) debe dejar los montos
+     * coherentes: pagado = total, saldo = 0 (y saldo pagado hoy si venía de un adelanto).
+     * Solo el formulario: los caminos automáticos (Culqi/PayPal/webhook/saldo) ya fijan sus montos.
+     * Pasar a otro estado no inventa montos.
+     *
+     * @param  array<string, mixed>  $data  datos del formulario
+     * @return array<string, mixed>
+     */
+    public static function applyManualPaidAmounts(array $data, ?Booking $record = null): array
+    {
+        if (! \App\Services\BookingCreationService::hasPlanColumns() || ($data['payment_status'] ?? null) !== 'paid') {
+            return $data;
+        }
+
+        $wasPaid = $record && $record->payment_status === 'paid' && (float) $record->balance_due <= 0;
+        if ($wasPaid) {
+            return $data;
+        }
+
+        $total = (float) ($data['total_price'] ?? $record?->total_price ?? 0);
+        $data['amount_paid'] = number_format($total, 2, '.', '');
+        $data['balance_due'] = '0.00';
+        if ($record && $record->payment_status === 'partial' && $record->balance_paid_at === null) {
+            $data['balance_paid_at'] = now();
+        }
+
+        return $data;
+    }
+
     /** Línea de tiempo legible (todo valor va escapado con e()). */
     public static function timelineHtml(Booking $b): \Illuminate\Support\HtmlString
     {
@@ -80,9 +110,12 @@ class BookingResource extends Resource
         $fmt = fn ($d): string => $d->copy()->timezone($tz)->format('d/m/Y H:i');
         $steps = [];
         $steps[] = ['Reservó el', $b->created_at ? $fmt($b->created_at) : '—', false];
-        $paidAt = Booking::hasPaidAtColumn() ? $b->paid_at : null;
-        $paidLabel = $b->payment_status === 'partial' ? 'Pagó el adelanto el' : 'Pagó el';
-        $steps[] = $paidAt ? [$paidLabel, $fmt($paidAt), false] : ['Pagó el', 'Sin pago aún', true];
+        // Sin la columna (código antes de migrar) no se inventa "Sin pago aún": se omite el paso.
+        if (Booking::hasPaidAtColumn()) {
+            $paidAt = $b->paid_at;
+            $paidLabel = $b->payment_status === 'partial' ? 'Pagó el adelanto el' : 'Pagó el';
+            $steps[] = $paidAt ? [$paidLabel, $fmt($paidAt), false] : ['Pagó el', 'Sin pago aún', true];
+        }
         if ($b->balance_paid_at) {
             $steps[] = ['Saldo pagado el', $fmt($b->balance_paid_at), false];
         }
@@ -108,6 +141,7 @@ class BookingResource extends Resource
                     ->visibleOn('edit')
                     ->schema([
                         Forms\Components\Placeholder::make('timeline')
+                            ->label('Cronología')
                             ->hiddenLabel()
                             ->content(fn (?Booking $record) => $record ? self::timelineHtml($record) : ''),
                     ]),
@@ -475,15 +509,28 @@ class BookingResource extends Resource
                 ...(Booking::hasPaidAtColumn() ? [
                     Tables\Columns\TextColumn::make('paid_at')
                         ->label('Pagó el')
-                        ->state(fn (Booking $record): string => $record->paid_at
-                            ? $record->paid_at->copy()->timezone(\App\Support\BookingCalendar::timezone())->format('d/m/Y H:i')
-                            : 'Sin pago aún')
+                        ->state(function (Booking $record): string {
+                            if (! $record->paid_at) {
+                                return 'Sin pago aún';
+                            }
+                            $when = $record->paid_at->copy()->timezone(\App\Support\BookingCalendar::timezone())->format('d/m/Y H:i');
+
+                            return ($record->getAttributes()['payment_plan'] ?? null) === 'deposit' ? 'Adelanto: '.$when : $when;
+                        })
                         ->color(fn (Booking $record): ?string => $record->paid_at ? null : 'warning')
                         ->weight(fn (Booking $record) => $record->paid_at ? null : \Filament\Support\Enums\FontWeight::Medium)
-                        ->description(fn (Booking $record): ?string => $record->balance_paid_at
-                            ? 'Saldo: '.$record->balance_paid_at->copy()->timezone(\App\Support\BookingCalendar::timezone())->format('d/m H:i')
-                            : null)
-                        ->sortable(),
+                        ->description(function (Booking $record): ?string {
+                            if ($record->balance_paid_at) {
+                                return 'Saldo: '.$record->balance_paid_at->copy()->timezone(\App\Support\BookingCalendar::timezone())->format('d/m H:i');
+                            }
+
+                            return $record->payment_status === 'partial' ? 'Saldo pendiente' : null;
+                        })
+                        // Las sin pago van siempre juntas al final; dentro de cada grupo, lo más reciente primero a igualdad.
+                        ->sortable(query: fn (Builder $query, string $direction): Builder => $query
+                            ->orderByRaw('paid_at IS NULL ASC')
+                            ->orderBy('paid_at', $direction)
+                            ->orderBy('created_at', 'desc')),
                 ] : []),
                 Tables\Columns\TextColumn::make('payment_status')
                     ->label('Estado de pago')

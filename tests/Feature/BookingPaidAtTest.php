@@ -140,6 +140,83 @@ class BookingPaidAtTest extends TestCase
         $this->assertSame('2026-11-15 00:00:00', Booking::find($alreadySet->id)->paid_at->format('Y-m-d H:i:s'), 'idempotente: no pisa');
     }
 
+    public function test_backfill_ignores_balance_links_and_covers_refunded(): void
+    {
+        $deposit = $this->make(['payment_status' => 'paid', 'payment_plan' => 'deposit']);
+        $refunded = $this->make(['payment_status' => 'refunded']);
+        $standalone = $this->make(['payment_status' => 'paid']);
+
+        // Adelanto + link de SALDO pagado después: paid_at debe ser created_at, no la fecha del saldo.
+        PaymentLink::factory()->create(['booking_id' => $deposit->id, 'purpose' => 'balance', 'status' => 'paid', 'paid_at' => '2026-11-25 12:00:00']);
+        // Link suelto de cobro inicial: sí cuenta.
+        PaymentLink::factory()->create(['booking_id' => $standalone->id, 'purpose' => 'standalone', 'status' => 'paid', 'paid_at' => '2026-11-12 09:00:00']);
+
+        DB::table('bookings')->update(['paid_at' => null, 'created_at' => '2026-11-10 10:00:00']);
+
+        $migration = require database_path('migrations/2026_11_30_100000_add_paid_at_to_bookings_table.php');
+        ob_start();
+        $migration->up();
+        ob_end_clean();
+
+        $this->assertSame('2026-11-10 10:00:00', Booking::find($deposit->id)->paid_at->format('Y-m-d H:i:s'), 'link de saldo no cuenta');
+        $this->assertSame('2026-11-10 10:00:00', Booking::find($refunded->id)->paid_at->format('Y-m-d H:i:s'), 'refunded también recibe paid_at');
+        $this->assertSame('2026-11-12 09:00:00', Booking::find($standalone->id)->paid_at->format('Y-m-d H:i:s'));
+    }
+
+    public function test_tracking_paid_step_uses_paid_at_over_created_at(): void
+    {
+        $b = $this->make(['payment_status' => 'paid', 'status' => 'confirmed', 'paid_at' => '2026-11-30 18:00:00']);
+        DB::table('bookings')->where('id', $b->id)->update(['created_at' => '2026-11-28 10:00:00']);
+
+        $steps = \App\Support\BookingTracking::timeline($b->fresh())['steps'];
+        $paid = collect($steps)->firstWhere('key', 'paid');
+
+        $this->assertSame('2026-11-30 18:00:00', $paid['at']->format('Y-m-d H:i:s'));
+    }
+
+    public function test_admin_form_marking_paid_settles_amounts(): void
+    {
+        $this->actingAs(\App\Models\User::factory()->create(['email' => 'qa@webtilia.com']));
+
+        // later -> pagado a mano
+        $later = $this->make(['payment_status' => 'pending', 'status' => 'pending', 'total_price' => 30, 'amount_paid' => 0, 'balance_due' => 30]);
+        $data = \App\Filament\Resources\BookingResource::applyManualPaidAmounts(['payment_status' => 'paid', 'total_price' => '30.00'], $later);
+        $this->assertSame('30.00', $data['amount_paid']);
+        $this->assertSame('0.00', $data['balance_due']);
+        $this->assertArrayNotHasKey('balance_paid_at', $data);
+
+        // adelanto -> pagado a mano: además marca el saldo pagado
+        $dep = $this->make(['payment_status' => 'partial', 'status' => 'confirmed', 'payment_plan' => 'deposit', 'total_price' => 200, 'amount_paid' => 100, 'balance_due' => 100]);
+        $data = \App\Filament\Resources\BookingResource::applyManualPaidAmounts(['payment_status' => 'paid', 'total_price' => '200.00'], $dep);
+        $this->assertSame('200.00', $data['amount_paid']);
+        $this->assertSame('0.00', $data['balance_due']);
+        $this->assertNotNull($data['balance_paid_at']);
+
+        // a pending no inventa montos; ya pagada no se toca
+        $this->assertSame(['payment_status' => 'pending'], \App\Filament\Resources\BookingResource::applyManualPaidAmounts(['payment_status' => 'pending'], $later));
+        $paid = $this->make(['payment_status' => 'paid', 'total_price' => 30, 'amount_paid' => 30, 'balance_due' => 0]);
+        $this->assertArrayNotHasKey('amount_paid', \App\Filament\Resources\BookingResource::applyManualPaidAmounts(['payment_status' => 'paid'], $paid));
+    }
+
+    public function test_admin_edit_page_saves_consistent_amounts_and_timeline_has_no_english_label(): void
+    {
+        $this->actingAs(\App\Models\User::factory()->create(['email' => 'qa@webtilia.com']));
+        $b = $this->make(['payment_status' => 'pending', 'status' => 'pending', 'total_price' => 30, 'amount_paid' => 0, 'balance_due' => 30]);
+
+        $c = \Livewire\Livewire::test(\App\Filament\Resources\BookingResource\Pages\EditBooking::class, ['record' => $b->getKey()])
+            ->assertDontSee('Timeline')
+            ->assertSee('Sin pago aún')
+            ->set('data.payment_status', 'paid')
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $fresh = $b->fresh();
+        $this->assertSame('paid', $fresh->payment_status);
+        $this->assertEquals(30, (float) $fresh->amount_paid);
+        $this->assertEquals(0, (float) $fresh->balance_due);
+        $this->assertNotNull($fresh->paid_at);
+    }
+
     public function test_migration_down_and_up_are_reversible(): void
     {
         $migration = require database_path('migrations/2026_11_30_100000_add_paid_at_to_bookings_table.php');
