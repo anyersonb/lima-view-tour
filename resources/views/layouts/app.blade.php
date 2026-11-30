@@ -65,7 +65,7 @@
          propio @push('head'), y esta etiqueta de acá se imprimía IGUAL,
          dejando DOS <meta name="robots"> conflictivos en el HTML. --}}
     @if (env('NOINDEX', false) || ($forceNoindex ?? false))
-        <meta name="robots" content="noindex,nofollow">
+        <meta name="robots" content="{{ ($noindexFollow ?? false) && ! env('NOINDEX', false) ? 'noindex,follow' : 'noindex,nofollow' }}">
     @else
         <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
     @endif

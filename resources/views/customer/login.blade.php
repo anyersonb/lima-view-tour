@@ -1,3 +1,8 @@
+@php
+    // /ingresar: sin valor SEO. noindex,follow (el layout imprime el único <meta robots>).
+    $forceNoindex = true;
+    $noindexFollow = true;
+@endphp
 @extends('layouts.app')
 
 @section('title')

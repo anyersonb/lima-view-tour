@@ -11,9 +11,11 @@ use Illuminate\View\View;
 
 class LoginController extends Controller
 {
-    public function showForm(): View
+    public function showForm()
     {
-        return view('customer.login');
+        return response()
+            ->view('customer.login')
+            ->header('X-Robots-Tag', 'noindex, follow');
     }
 
     public function login(LoginRequest $request): RedirectResponse
