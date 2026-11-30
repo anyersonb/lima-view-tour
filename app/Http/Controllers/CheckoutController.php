@@ -77,9 +77,32 @@ class CheckoutController extends Controller
      *
      * The "pay now" flow is handled by paypalCreateOrder + paypalCaptureOrder.
      */
-    public function processPayment(ProcessPaymentRequest $request): RedirectResponse
+    public function processPayment(ProcessPaymentRequest $request): RedirectResponse|JsonResponse
+    {
+        $response = $this->processPaymentRedirect($request);
+
+        // El checkout final (JS) llama por fetch con Accept: JSON: se traduce la redirección
+        // (gracias = éxito; cualquier otra = error con el aviso en flash) a JSON.
+        if ($request->expectsJson()) {
+            $msg = $request->session()->pull('error');
+            $thanks = route('checkout.thanks', ['locale' => app()->getLocale()]);
+            if ($response->getTargetUrl() === $thanks) {
+                return response()->json(['success' => true, 'redirect' => $thanks]);
+            }
+
+            return response()->json(['success' => false, 'message' => $msg ?: __('checkout_ui.generic_error')], 422);
+        }
+
+        return $response;
+    }
+
+    private function processPaymentRedirect(ProcessPaymentRequest $request): RedirectResponse
     {
         $locale = app()->getLocale();
+
+        // Contrato del checkout final (nombre y apellido, recojo o "aún no tengo"); lanza
+        // ValidationException (422 JSON / redirect con errores) y por eso va fuera del try.
+        $this->applyCheckoutContract($request, $locale, true);
 
         try {
             // Puerta 3 del mismo bloqueo que paypalCreateOrder() /

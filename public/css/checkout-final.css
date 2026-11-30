@@ -621,13 +621,29 @@
 .cf-page .cf-payment-due { display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid #c8d7cb;padding-top:10px;margin-top:2px;text-align:left!important; }
 .cf-page .cf-payment-top .cf-payment-due span { display:inline;font-size:15px;font-weight:750;color:#203d32; }
 .cf-page .cf-payment-top .cf-payment-due strong { font:750 21px/1.1 system-ui,'Roboto',sans-serif;color:#203d32;white-space:nowrap; }
-.cf-paymode { margin:14px 0 4px; }
-.cf-paymode-title { font-weight:750;font-size:15px;color:#203d32;margin:0 0 7px; }
-.cf-paymode-option { display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:center;min-height:55px;padding:9px 10px;border:1px solid #ccd9ce;border-radius:12px;background:#d5e7d5;box-shadow:inset 3px 0 #427455;font-size:13px;color:#203d32; }
+/* Selector de modalidad de pago (30-nov): 100% / 50% / pagar después. Estructura de la maqueta aprobada
+   (grupo con borde único, separadores, fila elegida en verde con barra izquierda). */
+.cf-paymode { margin:14px 0 4px;padding:0;border:0;min-width:0; }
+.cf-paymode-title { font-weight:750;font-size:15px;color:#203d32;margin:0 0 7px;padding:0; }
+.cf-paymode-option { position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:center;min-height:55px;padding:9px 10px;border:1px solid #ccd9ce;background:#edf4ea;font-size:13px;color:#203d32;cursor:pointer; }
+.cf-paymode-title + .cf-paymode-option { border-radius:12px 12px 0 0; }
+.cf-paymode-option:last-of-type { border-radius:0 0 12px 12px; }
+.cf-paymode-title + .cf-paymode-option:last-of-type { border-radius:12px; }
+.cf-paymode-option + .cf-paymode-option { border-top-color:#dce5dc;margin-top:-1px; }
+.cf-paymode-option:has(:checked),.cf-paymode-option:only-of-type { background:#d5e7d5;box-shadow:inset 3px 0 #427455; }
+.cf-paymode-option:has(:focus-visible) { outline:2px solid #285842;outline-offset:-2px; }
+.cf-paymode-option input { position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none; }
 .cf-paymode-option small { display:block;font-size:11px;color:#4f665a;margin-top:1px; }
 .cf-paymode-option strong { font-weight:750; }
+.cf-paymode-badge { display:inline-block;background:#eef4eb;color:#305b40;border:1px solid #c8dac9;border-radius:20px;padding:1px 6px;margin-inline-start:4px;font-size:10px;font-weight:700;vertical-align:1px; }
 .cf-paymode-amount { text-align:right;white-space:nowrap; }
-.cf-paymode-dot { width:16px;height:16px;border-radius:50%;border:1.5px solid #285842;background:#fff;box-shadow:inset 0 0 0 3px #fff;background-color:#285842; }
+.cf-paymode-dot { width:16px;height:16px;border-radius:50%;border:1.5px solid #285842;background:#fff;box-shadow:inset 0 0 0 3px #fff; }
+.cf-paymode-option input:checked + .cf-paymode-dot,.cf-paymode-option:only-of-type .cf-paymode-dot { background:#285842; }
+.cf-paymode-notice { margin:8px 0 0;font-size:12px;line-height:1.4;color:#4f665a; }
+.cf-page .cf-payment-balance { border-top:0;padding-top:0;margin-top:0; }
+.cf-page .cf-payment-top .cf-payment-balance span { font-size:13px;font-weight:600;color:#4f665a; }
+.cf-page .cf-payment-top .cf-payment-balance strong { font-size:15px;font-weight:700;color:#4f665a; }
+.cf-page .cf-payment-balance[hidden],.cf-page .cf-payment-due strong[hidden] { display:none; }
 .cf-page .cf-terms { font-size:12.5px;color:#203d32;align-items:center; }
 .cf-page .cf-terms .cf-linkbtn { color:inherit;font-weight:400;text-decoration:underline; }
 .cf-page .cf-checkout .cf-pay-now { background:#153f32;border-radius:9px;font-size:15px; }

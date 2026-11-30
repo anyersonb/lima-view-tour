@@ -423,7 +423,7 @@ class CheckoutPaymentModesTest extends TestCase
             ->json();
 
         $this->assertEquals(450.00, $json['total']);
-        $this->assertSame('deposit', $json['default_mode']);
+        $this->assertSame('full', $json['default_mode']);
         $this->assertSame(45000, $json['modes']['full']['due_cents']);
         $this->assertSame(22500, $json['modes']['deposit']['due_cents']);
         $this->assertEquals(225.00, $json['modes']['deposit']['balance']);

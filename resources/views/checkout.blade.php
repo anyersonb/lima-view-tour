@@ -90,7 +90,7 @@
 @section('body_class', 'lvt-page-checkout lvt-page-checkout-final')
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261129d">
+<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261130c">
 @endpush
 
 @section('content')
@@ -258,21 +258,40 @@
                             @endforeach
                         </ul>
                         <div class="cf-payment-total"><span>{{ __('checkout_ui.cf_pay_total') }}</span><strong>{{ $usd($total) }}</strong></div>
-                        <div class="cf-payment-due"><span>{{ __('checkout_ui.cf_pay_today') }}</span><strong id="cf-summary-today" aria-live="polite">{{ $usd($checkout['modes']['full']['due']) }}</strong></div>
+                        <div class="cf-payment-due"><span id="cf-due-label">{{ __('checkout_ui.cf_pay_today') }}</span><strong id="cf-summary-today" aria-live="polite">{{ $usd($checkout['modes']['full']['due']) }}</strong></div>
+                        <div class="cf-payment-due cf-payment-balance" id="cf-balance-row" hidden><span>{{ __('checkout_ui.cf_pay_balance') }}</span><strong id="cf-summary-balance" aria-live="polite"></strong></div>
                     </div>
 
-                    {{-- Modalidad: solo 100% (decisión Anyerson 25/28-nov). La maqueta trae 50% y "paga después": no se muestran. --}}
-                    <div class="cf-paymode" role="group" aria-labelledby="cf-paymode-title">
-                        <p class="cf-paymode-title" id="cf-paymode-title">{{ __('checkout_ui.cf_paymode_title') }}</p>
-                        <div class="cf-paymode-option" aria-current="true">
-                            <span class="cf-paymode-dot" aria-hidden="true"></span>
-                            <span><strong>{{ __('checkout_ui.cf_paymode_full') }}</strong><small>{{ __('checkout_ui.cf_paymode_full_desc') }}</small></span>
-                            <span class="cf-paymode-amount"><strong>{{ $usd($checkout['modes']['full']['due']) }}</strong><small>{{ __('checkout_ui.cf_paymode_today') }}</small></span>
-                        </div>
-                    </div>
-
+                    {{-- Modalidad de pago (decisión cliente 30-nov): 100% / 50% / pagar después, tal cual la maqueta.
+                         Salida en < 48 h => solo 100% (lo decide el servidor: $checkout['allowed_modes']). Montos del servidor. --}}
+                    @php
+                        $allowedModes = $checkout['allowed_modes'];
+                        $modeLabels = [
+                            'full' => ['title' => __('checkout_ui.cf_paymode_full'), 'desc' => __('checkout_ui.cf_paymode_full_desc')],
+                            'deposit' => ['title' => __('checkout_ui.cf_paymode_deposit'), 'desc' => __('checkout_ui.cf_paymode_pending', ['amount' => $usd($checkout['modes']['deposit']['balance'])])],
+                            'later' => ['title' => __('checkout_ui.cf_paymode_later'), 'desc' => __('checkout_ui.cf_paymode_pending', ['amount' => $usd($checkout['modes']['later']['balance'])])],
+                        ];
+                        $showFullOnlyNotice = $checkout['full_only'] && ! \App\Support\PaymentPlan::onlyFull();
+                    @endphp
+                    <fieldset class="cf-paymode" id="cf-paymode">
+                        <legend class="cf-paymode-title" id="cf-paymode-title">{{ __('checkout_ui.cf_paymode_title') }}</legend>
+                        @foreach ($allowedModes as $mode)
+                            {{-- Una sola modalidad permitida (salida < 48 h o interruptor de emergencia): fila informativa, sin radio. --}}
+                            <label class="cf-paymode-option">
+                                @if (count($allowedModes) > 1)
+                                <input type="radio" name="payment_mode" value="{{ $mode }}" @checked($mode === $checkout['default_mode'])>
+                                @endif
+                                <span class="cf-paymode-dot" aria-hidden="true"></span>
+                                <span><strong>{{ $modeLabels[$mode]['title'] }}</strong>@if ($mode === 'full' && count($allowedModes) > 1) <span class="cf-paymode-badge">{{ __('checkout_ui.cf_paymode_recommended') }}</span>@endif<small>{{ $modeLabels[$mode]['desc'] }}</small></span>
+                                <span class="cf-paymode-amount"><strong>{{ $usd($checkout['modes'][$mode]['due']) }}</strong><small>{{ __('checkout_ui.cf_paymode_today') }}</small></span>
+                            </label>
+                        @endforeach
+                        @if ($showFullOnlyNotice)
+                            <p class="cf-paymode-notice" id="cf-paymode-notice">{{ $checkout['full_only_notice'] }}</p>
+                        @endif
+                    </fieldset>
                     @if ($hasGateway)
-                    <fieldset class="cf-payment-methods" @if (! ($methods['culqi'] && $methods['paypal'])) hidden @endif>
+                    <fieldset class="cf-payment-methods" id="cf-methods" @if (! ($methods['culqi'] && $methods['paypal'])) hidden @endif>
                         <legend>{{ __('checkout_ui.cf_pay_method') }}</legend>
                         @if ($methods['culqi'])
                         <label class="cf-payment-method">
@@ -420,6 +439,10 @@
         ],
         'i18n' => [
             'payCta' => __('checkout_ui.cf_pay_cta', ['amount' => ':amount']),
+            'payCtaDeposit' => __('checkout_ui.cf_pay_cta_deposit', ['amount' => ':amount']),
+            'payCtaLater' => __('checkout_ui.cf_pay_cta_later'),
+            'noneToday' => __('checkout_ui.cf_pay_none_today'),
+            'payToday' => __('checkout_ui.cf_pay_today'),
             'payBusy' => __('checkout_ui.cf_pay_cta_busy'),
             'fixFields' => __('checkout_ui.cf_fix_fields'),
             'genericError' => __('checkout_ui.generic_error'),
@@ -472,5 +495,5 @@
 <script src="https://www.paypal.com/sdk/js?client-id={{ $paypalClientId }}&currency=USD&intent=capture&locale={{ $paypalLocale }}&components=buttons&disable-funding=card,credit,paylater" data-namespace="paypal_sdk" defer></script>
 @endif
 <script>window.LVT_CF = {!! json_encode($cfConfig, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!};</script>
-<script src="{{ asset('js/checkout-final.js') }}?v=20261125b" defer></script>
+<script src="{{ asset('js/checkout-final.js') }}?v=20261130c" defer></script>
 @endpush

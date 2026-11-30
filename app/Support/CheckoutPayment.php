@@ -40,8 +40,8 @@ class CheckoutPayment
             'discount' => round($discount, 2),
             'total' => round($total, 2),
             'total_cents' => PaymentPlan::toCents($total),
-            // Modo preseleccionado en el diseño aprobado: 50% ahora (100% si sale en < 48 h).
-            'default_mode' => $fullOnly ? PaymentPlan::FULL : PaymentPlan::DEPOSIT,
+            // Modo preseleccionado en la maqueta aprobada (30-nov): 100% hoy.
+            'default_mode' => PaymentPlan::FULL,
             'full_only' => $fullOnly,
             'allowed_modes' => $fullOnly ? [PaymentPlan::FULL] : PaymentPlan::MODES,
             'full_only_notice' => __('checkout_payment.full_only_notice'),

@@ -49,15 +49,14 @@ class PaymentPlan
     public const FULL_PAYMENT_WITHIN_HOURS = 48;
 
     /**
-     * Decisión del cliente (25-nov-2026): la web SOLO ofrece pago del 100 %.
-     * El backend de adelanto/saldo/links de pago sigue intacto (operador,
-     * /pagar/*, saldos pendientes); solo se deja de ofrecer en el checkout.
-     * Apagable con BOOKING_ONLY_FULL_PAYMENT=false (los tests del backend de
-     * adelanto lo apagan).
+     * Interruptor de emergencia: BOOKING_ONLY_FULL_PAYMENT=true hace que la web
+     * SOLO ofrezca pago del 100 % (decisión 25-nov). Desde el 30-nov el default
+     * es false: se ofrecen 100 % / 50 % / pagar después (salvo salidas < 48 h).
+     * El backend de adelanto/saldo/links de pago está intacto.
      */
     public static function onlyFull(): bool
     {
-        return (bool) config('booking.only_full_payment', true);
+        return (bool) config('booking.only_full_payment', false);
     }
 
     /**

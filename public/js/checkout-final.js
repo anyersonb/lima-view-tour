@@ -2,7 +2,8 @@
  * Carrito / checkout final (25-nov-2026) — maqueta Final_final_carrito.
  * Consume window.LVT_CF (inyectado por resources/views/checkout.blade.php) y los endpoints reales
  * del back (CartController / CheckoutController). Los montos salen del servidor; aquí solo se pinta,
- * se valida y se envía. Pago: SOLO 100 % ahora (el servidor también lo fuerza). Cambios de carrito
+ * se valida y se envía. Pago: 100 % / 50 % / reservar y pagar después (30-nov); si una salida es en < 48 h el servidor
+ * solo ofrece 100 % (y también lo fuerza en los POST). Cambios de carrito
  * (editar / quitar / añadir) = PATCH / DELETE / POST reales y recarga de la página (los datos que ya
  * escribió el cliente se conservan en sessionStorage).
  */
@@ -24,7 +25,18 @@
 
     var state = { lang: ($('.cf-lang[aria-pressed="true"]') || {}).dataset ? $('.cf-lang[aria-pressed="true"]').dataset.cfLang : 'es', busy: false, focusBefore: null, shipTracked: false, paypalRendered: false, items: C.items || [] };
     function itemByRow(id) { for (var i = 0; i < state.items.length; i++) if (state.items[i].row_id === id) return state.items[i]; return null; }
-    function due() { return (C.checkout.modes && C.checkout.modes.full) ? C.checkout.modes.full.due : (C.checkout.total || 0); }
+    // Modo de pago elegido (full | deposit | later). Solo vale un modo que el servidor permita; si no, 100 %.
+    function mode() {
+        var r = $('input[name="payment_mode"]:checked'), m = r ? r.value : (C.checkout.default_mode || 'full');
+        return (C.checkout.allowed_modes || ['full']).indexOf(m) > -1 ? m : 'full';
+    }
+    function modeData(m) { return (C.checkout.modes && C.checkout.modes[m || mode()]) || (C.checkout.modes || {}).full || {}; }
+    function due() { var d = modeData(); return d.due != null ? d.due : (C.checkout.total || 0); }
+    function ctaText() {
+        var m = mode();
+        if (m === 'later') return T.payCtaLater;
+        return (m === 'deposit' ? T.payCtaDeposit : T.payCta).replace(':amount', money(due()));
+    }
     function method() { var r = $('input[name="pay_method"]:checked'); return r ? r.value : C.defaultMethod; }
 
     // ── GA4 ──────────────────────────────────────────────────────
@@ -46,9 +58,10 @@
     function trackPaymentInfo() {
         var a = C.checkout.analytics && C.checkout.analytics.add_payment_info;
         var m = method();
-        if (!a || !m || payInfoSent[m]) return;
-        payInfoSent[m] = true;
-        track('add_payment_info', { currency: a.currency, value: due(), items: a.items, payment_type: m, payment_mode: 'full' });
+        var pm = mode(), key = m + '|' + pm;
+        if (!a || !m || payInfoSent[key]) return;
+        payInfoSent[key] = true;
+        track('add_payment_info', { currency: a.currency, value: due(), items: a.items, payment_type: pm === 'later' ? 'later' : m, payment_mode: pm });
     }
 
     // ── Red ──────────────────────────────────────────────────────
@@ -372,14 +385,14 @@
         if (!b) return;
         b.disabled = on || !!C.paymentLock;
         b.setAttribute('aria-busy', on ? 'true' : 'false');
-        b.textContent = on ? T.payBusy : T.payCta.replace(':amount', money(due()));
+        b.textContent = on ? T.payBusy : ctaText();
     }
     function openCulqi() {
         if (state.busy) return;
         setStatus('');
         if (typeof window.Culqi === 'undefined') { setStatus(T.culqiScriptFail, true); return; }
         window.Culqi.publicKey = C.checkout.culqi_public_key;
-        window.Culqi.settings({ title: T.culqiTitle, currency: 'USD', amount: C.checkout.modes.full.due_cents });
+        window.Culqi.settings({ title: T.culqiTitle, currency: 'USD', amount: modeData().due_cents });
         window.Culqi.options({
             lang: C.locale === 'en' ? 'en' : 'es',
             installments: false,
@@ -390,7 +403,7 @@
     }
     function charge(tokenId) {
         var c = customer();
-        var body = { culqi_token: tokenId, payment_mode: 'full', customer_name: c.customer_name, customer_email: c.customer_email,
+        var body = { culqi_token: tokenId, payment_mode: mode(), customer_name: c.customer_name, customer_email: c.customer_email,
             customer_phone: c.customer_phone, pickup_point: c.pickup_point, tour_language: c.tour_language, accept_terms: c.accept_terms };
         if (c.pickup_pending !== undefined) body.pickup_pending = c.pickup_pending;
         api(C.checkout.endpoints.culqi_charge, { method: 'POST', body: body }).then(function (r) {
@@ -415,7 +428,7 @@
     function ppCreateOrder() {
         if (!validate()) return Promise.reject(new Error('validation_failed'));
         var c = customer();
-        var body = { payment_mode: 'full', customer_name: c.customer_name, customer_email: c.customer_email, customer_phone: c.customer_phone,
+        var body = { payment_mode: mode(), customer_name: c.customer_name, customer_email: c.customer_email, customer_phone: c.customer_phone,
             pickup_point: c.pickup_point, accept_terms: c.accept_terms };
         if (c.pickup_pending !== undefined) body.pickup_pending = c.pickup_pending;
         return api(C.checkout.endpoints.paypal_create, { method: 'POST', body: body }).then(function (r) {
@@ -458,10 +471,37 @@
             }).render('#cf-paypal-box');
         })();
     }
+    // Reserva sin pago (modo later): no abre Culqi ni PayPal; POST a checkout.process y redirige a gracias.
+    function reserveLater() {
+        if (state.busy) return;
+        var c = customer();
+        var body = { payment_mode: 'later', customer_name: c.customer_name, customer_email: c.customer_email, customer_phone: c.customer_phone,
+            pickup_point: c.pickup_point, tour_language: c.tour_language, accept_terms: c.accept_terms };
+        if (c.pickup_pending !== undefined) body.pickup_pending = c.pickup_pending;
+        setBusy(true);
+        api(C.checkout.endpoints.process_later, { method: 'POST', body: body }).then(function (r) {
+            if (r.data.success && r.data.redirect) { window.location.href = r.data.redirect; return; }
+            setBusy(false);
+            if (r.res.status === 422 && showFieldErrors(r.data.errors)) return;
+            handleChargeResponse(r.res, r.data);
+        }).catch(function () { setBusy(false); setStatus(T.genericError, true); });
+    }
+    // Pinta el resumen según el modo elegido: "Pagas hoy" / "Sin pago hoy", "Saldo pendiente" y el CTA.
+    function updatePaymentSummary() {
+        var m = mode(), d = modeData(m), later = m === 'later';
+        var lbl = $('#cf-due-label'), today = $('#cf-summary-today'), brow = $('#cf-balance-row'), bamt = $('#cf-summary-balance');
+        if (lbl) lbl.textContent = later ? T.noneToday : T.payToday;
+        if (today) { today.textContent = money(d.due); today.hidden = later; }
+        if (brow) { brow.hidden = !(d.balance > 0); if (bamt) bamt.textContent = money(d.balance); }
+        var b = $('#cf-pay-now'); if (b && !state.busy) b.textContent = ctaText();
+        var mf = $('#cf-methods'), ms = C.checkout.methods || {};
+        if (mf) mf.hidden = later || !(ms.culqi && ms.paypal);
+        syncMethod();
+    }
     function syncMethod() {
         var m = method(), box = $('#cf-paypal-box'), btn = $('#cf-pay-now');
         if (!btn) return;
-        var pp = m === 'paypal';
+        var pp = m === 'paypal' && mode() !== 'later';
         if (box) box.hidden = !pp;
         btn.hidden = pp;
         if (pp) renderPayPal();
@@ -511,11 +551,12 @@
         if (form) {
             form.addEventListener('submit', function (ev) {
                 ev.preventDefault();
-                if (state.busy || method() === 'paypal') return;
+                var later = mode() === 'later';
+                if (state.busy || (method() === 'paypal' && !later)) return;
                 if (!validate()) return;
                 setStatus('');
                 trackPaymentInfo();
-                openCulqi();
+                if (later) reserveLater(); else openCulqi();
             });
             [['fullname', '#cf-fullname'], ['phone', '#cf-phone'], ['email', '#cf-email'], ['hotel', '#cf-hotel']].forEach(function (p) {
                 var el = $(p[1]); if (!el) return;
@@ -526,6 +567,7 @@
             var terms = $('#cf-terms'); if (terms) terms.addEventListener('change', function () { fieldError('terms', false); });
             var dial = $('#cf-country'); if (dial) dial.addEventListener('change', function () { fieldError('phone', false); });
             $$('input[name="pay_method"]').forEach(function (r) { r.addEventListener('change', function () { syncMethod(); trackPaymentInfo(); }); });
+            $$('input[name="payment_mode"]').forEach(function (r) { r.addEventListener('change', function () { setStatus(''); updatePaymentSummary(); trackPaymentInfo(); }); });
         }
 
         var copy = $('#cf-review-copy');
@@ -544,10 +586,10 @@
         dialShort();
         updatePickup();
         restoreForm();
-        syncMethod();
+        updatePaymentSummary();
         if (C.paymentLock) { var b = $('#cf-pay-now'); if (b) b.disabled = true; }
         if ($('#cf-form')) trackBegin();
-        window.addEventListener('pageshow', updatePickup);
+        window.addEventListener('pageshow', function () { updatePickup(); updatePaymentSummary(); });
     }
     if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', init); else init();
 })();

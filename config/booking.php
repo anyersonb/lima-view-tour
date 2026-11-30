@@ -80,12 +80,13 @@ return [
     ],
 
     /*
-     | Pago del 100 % únicamente en la web (decisión del cliente, 25-nov-2026).
-     | true: el checkout solo ofrece/acepta pago completo; adelanto 50 % y
-     | "reservar y pagar después" no se ofrecen ni se aceptan desde la web.
+     | Formas de pago de la web (decisión del cliente, 30-nov-2026): 100 %, 50 %
+     | hoy o reservar y pagar después (si alguna salida es en < 48 h, solo 100 %).
+     | true = INTERRUPTOR DE EMERGENCIA: el checkout solo ofrece/acepta pago
+     | completo (como entre el 25 y el 30-nov). Default false.
      | El backend de saldos y links de pago NO se toca.
      */
-    'only_full_payment' => (bool) env('BOOKING_ONLY_FULL_PAYMENT', true),
+    'only_full_payment' => (bool) env('BOOKING_ONLY_FULL_PAYMENT', false),
 
     /*
      | Seguimiento de la compra (27-nov-2026): horas mínimas antes de la salida
