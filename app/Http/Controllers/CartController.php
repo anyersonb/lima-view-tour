@@ -516,11 +516,26 @@ class CartController extends Controller
                     'quantity' => (int) ($it['quantity'] ?? 1),
                     'subtotal' => (float) ($it['subtotal'] ?? 0),
                     // Extras ya calculados por el servidor (nombre, cantidad, total); subtotal los incluye.
-                    'extras' => array_map(fn ($x) => [
-                        'name' => (string) ($x['name'] ?? ''),
-                        'quantity' => (int) ($x['quantity'] ?? 1),
-                        'total' => (float) ($x['total'] ?? 0),
-                    ], (array) ($it['extras'] ?? [])),
+                    'extras' => array_map(function ($x) {
+                        $d = is_array($x['details'] ?? null) ? $x['details'] : [];
+                        $dir = is_string($d['direction'] ?? null) ? $d['direction'] : null;
+
+                        return [
+                            'name' => (string) ($x['name'] ?? ''),
+                            'unit' => (string) ($x['unit'] ?? ''),
+                            'unit_price' => (float) ($x['unit_price'] ?? 0),
+                            'quantity' => (int) ($x['quantity'] ?? 1),
+                            'total' => (float) ($x['total'] ?? 0),
+                            // Solo los datos que el cajón muestra (trayecto, fecha/hora del traslado, dato pedido).
+                            'details' => [
+                                'direction_label' => $dir && \Illuminate\Support\Facades\Lang::has('extras.direction.'.$dir) ? __('extras.direction.'.$dir) : null,
+                                'date' => is_string($d['date'] ?? null) ? $d['date'] : null,
+                                'time' => is_string($d['time'] ?? null) ? $d['time'] : null,
+                                'note' => is_string($d['note'] ?? null) ? $d['note'] : null,
+                                'note_label' => is_string($d['note_label'] ?? null) ? $d['note_label'] : null,
+                            ],
+                        ];
+                    }, (array) ($it['extras'] ?? [])),
                     'extras_total' => (float) ($it['extras_total'] ?? 0),
                 ];
             })->values()->all();

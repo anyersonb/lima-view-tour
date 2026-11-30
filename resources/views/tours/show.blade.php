@@ -335,7 +335,7 @@
 
 @push('head')
 {{-- Ficha final (28-nov-2026): CSS plano propio, todo bajo .fx (no depende del build de Vite). Subir ?v= en cada cambio. --}}
-<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261130a">
+<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261130b">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
 @endpush
 
@@ -830,7 +830,9 @@
                 },
                 extraDetail: function (x) {
                     var d = x.details || {};
-                    return [d.direction_label, d.date, d.time, d.note ? ((d.note_label ? d.note_label + ': ' : '') + d.note) : ''].filter(Boolean).join(' · ');
+                    var per = (x.unit === 'per_item' && Number(x.quantity) > 0 && Number(x.unit_price) > 0)
+                        ? (x.quantity + ' × US$' + Number(x.unit_price).toFixed(2)) : '';
+                    return [per, d.direction_label, d.date, d.time, d.note ? ((d.note_label ? d.note_label + ': ' : '') + d.note) : ''].filter(Boolean).join(' · ');
                 },
                 show: function (cart) {
                     if (cart) this.cart = cart;
