@@ -208,6 +208,14 @@
 @endpush
 @endif
 
+{{-- og:image / twitter:image: la imagen para redes de la región (Admin → Regiones → "Imagen para redes (SEO)"),
+     con URL absoluta. Sin ella el layout usa la genérica del sitio. --}}
+@php
+    $regionOgImage = ($region ?? null)?->seo_image ? \App\Support\ImagePath::url($region->seo_image) : null;
+@endphp
+@if ($regionOgImage)
+@section('og_image', $regionOgImage)
+@endif
 @section('body_class', 'lvt-page-tours')
 @section('content')
 
@@ -484,6 +492,20 @@
     </div>
 </section>
 
+{{-- ───────── CONTENIDO SEO DE LA REGIÓN ─────────
+     Admin → Regiones → Contenido SEO (ES/EN/PT, fallback ES). Solo en /tours/categoria/{region}.
+     Se sanea con lista blanca (SeoContentHtml). Vacío = no se imprime nada. El H1 sigue siendo el del hero. --}}
+@php
+    $regionSeoHtml = ($cat && ($region ?? null)) ? $region->seo_content_html : '';
+@endphp
+@if ($regionSeoHtml !== '')
+@push('head')
+<link rel="stylesheet" href="{{ asset('css/seo-content.css') }}?v={{ @filemtime(public_path('css/seo-content.css')) ?: '1' }}">
+@endpush
+<section class="region-seo-content" aria-label="{{ $region->name }}" data-region-seo-content>
+    <div class="region-seo-content__inner">{!! $regionSeoHtml !!}</div>
+</section>
+@endif
 {{-- ───────── TRIPADVISOR QUOTE ───────── --}}
 <section class="bg-cream-100 py-12 lg:py-16">
     <div class="container mx-auto px-5 lg:px-10 max-w-4xl text-center">

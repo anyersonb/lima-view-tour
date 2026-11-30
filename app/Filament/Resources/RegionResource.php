@@ -53,13 +53,27 @@ class RegionResource extends Resource
                     ->label('Descrição (Português)')
                     ->columnSpanFull(),
                 Forms\Components\FileUpload::make('hero_image')->label('Imagen principal')
+                    ->disk('public')
+                    ->directory('regions/hero')
                     ->fetchFileInformation(false)
                     ->image()
                     ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
-                    ->helperText('Foto en JPG, PNG o WebP (las fotos HEIC de iPhone no se ven en los navegadores: expórtalas como JPG).')
-                    // Hallazgo de seguridad #5 (2026-09-30): nombre en disco
-                    // desde el MIME detectado, nunca la extensión del cliente.
-                    ->getUploadedFileNameForStorageUsing(ImageOptimizer::safeImageNamer()),
+                    ->validationMessages(['mimetypes' => ImageOptimizer::UPLOAD_TYPE_MESSAGE])
+                    ->helperText(ImageOptimizer::UPLOAD_HELP)
+                    // Se convierte a WebP (máx. 1600 px de lado largo, calidad 82). No toca las imágenes ya guardadas.
+                    ->saveUploadedFileUsing(ImageOptimizer::saver('regions/hero', 1600, 82, 'public', false, 1600)),
+                Forms\Components\TextInput::make('image_alt_es')
+                    ->maxLength(255)
+                    ->label('Descripción de la imagen (Español)')
+                    ->helperText('Texto que leen los buscadores y los lectores de pantalla. Ejemplo: "Tours en Lima – Plaza Mayor y Catedral de Lima". Si lo dejas vacío se genera solo: "Tours en {nombre de la región}".'),
+                Forms\Components\TextInput::make('image_alt_en')
+                    ->maxLength(255)
+                    ->label('Descripción de la imagen (English)')
+                    ->helperText('Ejemplo: "Tours in Lima – Main Square and Lima Cathedral". Si lo dejas vacío se genera solo: "Tours in {region name}".'),
+                Forms\Components\TextInput::make('image_alt_pt')
+                    ->maxLength(255)
+                    ->label('Descripción de la imagem (Português)')
+                    ->helperText('Ejemplo: "Tours em Lima – Praça Maior e Catedral de Lima". Si lo dejas vacío se genera solo: "Tours em {nome da região}".'),
                 Forms\Components\TextInput::make('eyebrow_es')
                     ->maxLength(255)
                     ->label('Eyebrow (Español)'),
@@ -84,10 +98,37 @@ class RegionResource extends Resource
                     ->maxLength(320)
                     ->helperText('Mismo criterio que el title: la meta por idioma de Configuración → SEO manda sobre esto.'),
                 Forms\Components\FileUpload::make('seo_image')->label('Imagen para redes (SEO)')
+                    ->disk('public')
+                    ->directory('regions/seo')
                     ->fetchFileInformation(false)
                     ->image()
-                    ->getUploadedFileNameForStorageUsing(ImageOptimizer::safeImageNamer()),
+                    ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                    ->validationMessages(['mimetypes' => ImageOptimizer::UPLOAD_TYPE_MESSAGE])
+                    ->helperText('Es la imagen que aparece al compartir esta categoría en WhatsApp, Facebook, etc. Si no subes ninguna se usa la imagen genérica del sitio. '.ImageOptimizer::UPLOAD_HELP)
+                    ->saveUploadedFileUsing(ImageOptimizer::saver('regions/seo', 1600, 82, 'public', false, 1600)),
+                Forms\Components\Section::make('Contenido SEO')
+                    ->description('Texto que se muestra debajo de las tarjetas de tours de esta categoría. Ayuda a posicionar en Google. Si lo dejas vacío no se muestra nada.')
+                    ->collapsible()
+                    ->columnSpanFull()
+                    ->schema([
+                        Forms\Components\Tabs::make('Idiomas')->tabs([
+                            self::seoContentTab('es', 'Español'),
+                            self::seoContentTab('en', 'English'),
+                            self::seoContentTab('pt', 'Português'),
+                        ]),
+                    ]),
             ]);
+    }
+
+    private static function seoContentTab(string $locale, string $label): Forms\Components\Tabs\Tab
+    {
+        return Forms\Components\Tabs\Tab::make($label)->schema([
+            Forms\Components\RichEditor::make("seo_content_{$locale}")
+                ->label("Contenido SEO ({$label})")
+                ->toolbarButtons(['h2', 'h3', 'bold', 'italic', 'link', 'bulletList', 'orderedList', 'undo', 'redo'])
+                ->helperText('Texto que se muestra debajo de las tarjetas de tours de esta categoría. Ayuda a posicionar en Google. Si lo dejas vacío no se muestra nada. Usa Título (H2) para los apartados y Subtítulo (H3) dentro de ellos; el título principal de la página ya existe. Si en este idioma lo dejas vacío, se muestra el de español.')
+                ->columnSpanFull(),
+        ]);
     }
 
     public static function table(Table $table): Table

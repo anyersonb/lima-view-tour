@@ -54,6 +54,47 @@ class Region extends Model
         return $this->{"eyebrow_{$locale}"} ?: $this->eyebrow_es;
     }
 
+    /** Contenido SEO (HTML del editor) en el idioma activo, con fallback a español. */
+    public function getSeoContentAttribute(): ?string
+    {
+        $locale = app()->getLocale();
+        $value = $this->{"seo_content_{$locale}"} ?? null;
+
+        if ($this->hasVisibleText($value)) {
+            return $value;
+        }
+
+        return $this->hasVisibleText($this->seo_content_es) ? $this->seo_content_es : null;
+    }
+
+    /** El mismo contenido ya sanitizado (lista blanca), seguro para imprimir con {!! !!}. Vacío = ''. */
+    public function getSeoContentHtmlAttribute(): string
+    {
+        return \App\Support\SeoContentHtml::clean($this->seo_content);
+    }
+
+    /**
+     * Texto alternativo de la imagen de la región en el idioma activo. Si ese idioma no tiene uno cargado
+     * (el alt en español no sirve para EN/PT), se genera: "Tours en {nombre}" / "Tours in {name}" / "Tours em {nome}".
+     */
+    public function getImageAltAttribute(): string
+    {
+        $locale = app()->getLocale();
+        $alt = trim((string) ($this->{"image_alt_{$locale}"} ?? ''));
+
+        if ($alt === '') {
+            $prefix = ['es' => 'Tours en', 'en' => 'Tours in', 'pt' => 'Tours em'][$locale] ?? 'Tours en';
+            $alt = $prefix.' '.$this->name;
+        }
+
+        return $alt;
+    }
+
+    private function hasVisibleText(?string $html): bool
+    {
+        return $html !== null && trim(strip_tags($html)) !== '';
+    }
+
     public function getRouteKeyName(): string
     {
         return 'slug';

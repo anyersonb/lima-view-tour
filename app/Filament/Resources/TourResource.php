@@ -466,9 +466,11 @@ class TourResource extends Resource
                                     ->disk('public')
                                     ->directory('tours/covers')
                                     ->imageEditor()
-                                    ->saveUploadedFileUsing(ImageOptimizer::saver('tours/covers', 1600, deletePrevious: true))
+                                    ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                                    ->validationMessages(['mimetypes' => ImageOptimizer::UPLOAD_TYPE_MESSAGE])
+                                    ->saveUploadedFileUsing(ImageOptimizer::saver('tours/covers', 1600, deletePrevious: true, maxSide: 1600))
                                     ->fetchFileInformation(false)
-                                    ->helperText('Se optimiza automáticamente a WebP (máx. 1600px de ancho).')
+                                    ->helperText(ImageOptimizer::UPLOAD_HELP)
                                     ->label('Imagen de portada'),
                                 Forms\Components\FileUpload::make('gallery')
                                     ->multiple()
@@ -477,9 +479,11 @@ class TourResource extends Resource
                                     ->directory('tours/gallery')
                                     ->reorderable()
                                     ->panelLayout('grid')
-                                    ->saveUploadedFileUsing(ImageOptimizer::saver('tours/gallery', 1920))
+                                    ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                                    ->validationMessages(['mimetypes' => ImageOptimizer::UPLOAD_TYPE_MESSAGE])
+                                    ->saveUploadedFileUsing(ImageOptimizer::saver('tours/gallery', 1600, maxSide: 1600))
                                     ->fetchFileInformation(false)
-                                    ->helperText('Cada imagen se optimiza a WebP (máx. 1920px de ancho).')
+                                    ->helperText(ImageOptimizer::UPLOAD_HELP)
                                     ->label('Galería'),
 
                                 Forms\Components\Section::make('SEO — Imagen y keywords (global, sin idioma)')
@@ -492,9 +496,11 @@ class TourResource extends Resource
                                             ->disk('public')
                                             ->directory('tours/seo')
                                             ->imageEditor()
+                                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                                            ->validationMessages(['mimetypes' => ImageOptimizer::UPLOAD_TYPE_MESSAGE])
                                             ->saveUploadedFileUsing(ImageOptimizer::saver('tours/seo', 1200, deletePrevious: true))
                                             ->fetchFileInformation(false)
-                                            ->helperText('Imagen Open Graph — se optimiza a WebP (máx. 1200px).')
+                                            ->helperText('Imagen Open Graph — se optimiza a WebP (máx. 1200px). Sube JPG, PNG o WebP; los HEIC/HEIF de iPhone no funcionan: expórtalo a JPG antes.')
                                             ->label('OG Image'),
                                     ]),
                             ]),

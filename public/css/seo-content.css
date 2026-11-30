@@ -1,0 +1,18 @@
+/* Contenido SEO de las categorías de tours (Admin > Regiones). CSS plano: no depende del build de Tailwind. */
+.region-seo-content { background: #fff; padding: 48px 20px 56px; }
+.region-seo-content__inner { max-width: 72ch; margin: 0 auto; color: #153f32; font-size: 1rem; line-height: 1.75; }
+.region-seo-content__inner > :first-child { margin-top: 0; }
+.region-seo-content__inner > :last-child { margin-bottom: 0; }
+.region-seo-content__inner h2 { font-family: "Hedvig Letters Serif", serif; font-weight: 400; font-size: 1.75rem; line-height: 1.2; margin: 2.25rem 0 .9rem; color: #153f32; }
+.region-seo-content__inner h3 { font-family: "Hedvig Letters Serif", serif; font-weight: 400; font-size: 1.3rem; line-height: 1.3; margin: 1.75rem 0 .6rem; color: #1f5f4b; }
+.region-seo-content__inner h4 { font-weight: 700; font-size: 1.05rem; margin: 1.4rem 0 .5rem; }
+.region-seo-content__inner p { margin: 0 0 1.1rem; }
+.region-seo-content__inner ul, .region-seo-content__inner ol { margin: 0 0 1.2rem; padding-left: 1.4rem; }
+.region-seo-content__inner ul { list-style: disc; }
+.region-seo-content__inner ol { list-style: decimal; }
+.region-seo-content__inner li { margin: .35rem 0; padding-left: .2rem; }
+.region-seo-content__inner li::marker { color: #c87530; }
+.region-seo-content__inner a { color: #c87530; text-decoration: underline; text-underline-offset: 2px; }
+.region-seo-content__inner a:hover { color: #7d4720; }
+.region-seo-content__inner strong { font-weight: 700; }
+@media (min-width: 1024px) { .region-seo-content { padding: 64px 40px 72px; } .region-seo-content__inner h2 { font-size: 2rem; } }

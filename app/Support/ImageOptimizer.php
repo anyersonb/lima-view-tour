@@ -30,6 +30,11 @@ class ImageOptimizer
     /** Longest side an uploaded original is kept at (px). */
     public const MAX_SIDE = 2000;
 
+    /** Textos del CMS para los campos de subida de imágenes (mismo mensaje en Regiones y Tours). */
+    public const UPLOAD_HELP = 'Sube JPG, PNG o WebP. Los HEIC/HEIF de iPhone no funcionan: expórtalo a JPG antes. Se convierte solo a WebP (máx. 1600 px de lado largo).';
+
+    public const UPLOAD_TYPE_MESSAGE = 'Formato no válido. Sube JPG, PNG o WebP (los HEIC/HEIF de iPhone no funcionan: expórtalo a JPG antes).';
+
     public static function exceedsPixelLimit(int $w, int $h): bool
     {
         return $w * $h > self::MAX_PIXELS;
@@ -111,10 +116,17 @@ class ImageOptimizer
         string $directory,
         int $maxWidth,
         int $quality = 82,
-        string $disk = 'public'
+        string $disk = 'public',
+        ?int $maxSide = null
     ): string {
         $directory = trim($directory, '/');
         $raw = @file_get_contents($file->getRealPath());
+
+        // HEIC/HEIF (iPhone): GD no lo decodifica y el navegador no lo muestra. Se rechaza con mensaje claro
+        // en vez de guardarlo "tal cual" (que dejaba una imagen rota en la web).
+        if ($raw !== false && self::isHeic($raw, $file)) {
+            throw new HeicNotSupportedException();
+        }
 
         // Reject oversized canvases from the header, before any decoding.
         $info = $raw !== false ? @getimagesizefromstring($raw) : false;
@@ -145,6 +157,11 @@ class ImageOptimizer
         // serves responsive variants; the original is only the source for them).
         $scale = min(1, $maxWidth / $w, self::MAX_SIDE / $w, self::MAX_SIDE / $h);
 
+        // Tope opcional por LADO LARGO (regiones/tours: 1600 px), útil también en fotos verticales.
+        if ($maxSide !== null) {
+            $scale = min($scale, $maxSide / max($w, $h));
+        }
+
         if ($scale < 1) {
             $nw = max(1, (int) round($w * $scale));
             $nh = max(1, (int) round($h * $scale));
@@ -172,6 +189,23 @@ class ImageOptimizer
     }
 
     /**
+     * true si los bytes son un contenedor HEIC/HEIF (caja ISO-BMFF `ftyp` con marca heic/heix/hevc/mif1/...),
+     * o si el MIME detectado ya lo dice. No confía en el nombre/extensión del cliente.
+     */
+    public static function isHeic(string $raw, ?UploadedFile $file = null): bool
+    {
+        if ($file !== null && in_array($file->getMimeType(), ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'], true)) {
+            return true;
+        }
+
+        if (strlen($raw) >= 12 && substr($raw, 4, 4) === 'ftyp') {
+            return in_array(strtolower(substr($raw, 8, 4)), ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1'], true);
+        }
+
+        return false;
+    }
+
+    /**
      * Closure para FileUpload::saveUploadedFileUsing().
      *
      * @param  bool  $deletePrevious  Borra del disco el archivo anterior al
@@ -182,15 +216,16 @@ class ImageOptimizer
         int $maxWidth,
         int $quality = 82,
         string $disk = 'public',
-        bool $deletePrevious = false
+        bool $deletePrevious = false,
+        ?int $maxSide = null
     ): Closure {
-        return function (TemporaryUploadedFile $file, FileUpload $component) use ($directory, $maxWidth, $quality, $disk, $deletePrevious) {
+        return function (TemporaryUploadedFile $file, FileUpload $component) use ($directory, $maxWidth, $quality, $disk, $deletePrevious, $maxSide) {
             // Capture the previous path now, but delete it only AFTER the new file is
             // stored: a rejected upload must not leave the record pointing to a deleted file.
             $old = $deletePrevious ? $component->getRecord()?->getAttribute($component->getName()) : null;
 
             try {
-                $path = self::store($file, $directory, $maxWidth, $quality, $disk);
+                $path = self::store($file, $directory, $maxWidth, $quality, $disk, $maxSide);
 
                 // Responsive variants next to the original. Best effort: a failure here
                 // must never lose the upload (images:variants fills the gaps later).
@@ -210,7 +245,7 @@ class ImageOptimizer
                 }
 
                 return $path;
-            } catch (ImageTooLargeException $e) {
+            } catch (ImageTooLargeException|HeicNotSupportedException $e) {
                 // Clear field error in the panel instead of a 500.
                 throw ValidationException::withMessages([$component->getStatePath() => $e->getMessage()]);
             }
