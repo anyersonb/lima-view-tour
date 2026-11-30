@@ -280,6 +280,9 @@
                             <label class="cf-paymode-option">
                                 @if (count($allowedModes) > 1)
                                 <input type="radio" name="payment_mode" value="{{ $mode }}" @checked($mode === $checkout['default_mode'])>
+                                @else
+                                {{-- Modalidad única (salida < 48 h o interruptor): radio fijo SIN name, no se envía. --}}
+                                <input type="radio" value="{{ $mode }}" checked disabled tabindex="-1" aria-hidden="true">
                                 @endif
                                 <span class="cf-paymode-dot" aria-hidden="true"></span>
                                 <span><strong>{{ $modeLabels[$mode]['title'] }}</strong>@if ($mode === 'full' && count($allowedModes) > 1) <span class="cf-paymode-badge">{{ __('checkout_ui.cf_paymode_recommended') }}</span>@endif<small>{{ $modeLabels[$mode]['desc'] }}</small></span>
@@ -287,7 +290,7 @@
                             </label>
                         @endforeach
                         @if ($showFullOnlyNotice)
-                            <p class="cf-paymode-notice" id="cf-paymode-notice">{{ $checkout['full_only_notice'] }}</p>
+                            <p class="cf-paymode-notice" id="cf-paymode-notice" data-full-only-notice>{{ $checkout['full_only_notice'] }}</p>
                         @endif
                     </fieldset>
                     @if ($hasGateway)
