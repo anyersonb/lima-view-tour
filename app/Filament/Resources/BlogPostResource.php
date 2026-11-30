@@ -6,6 +6,8 @@ use App\Filament\Concerns\HasEditableSlugField;
 use App\Filament\Concerns\HasLocalizedSeoFields;
 use App\Filament\Resources\BlogPostResource\Pages;
 use App\Models\BlogPost;
+use App\Models\Region;
+use App\Models\Tour;
 use Filament\Forms;
 use Filament\Forms\Components\Tabs;
 use Filament\Forms\Form;
@@ -188,6 +190,47 @@ class BlogPostResource extends Resource
                                 Forms\Components\TextInput::make('author_name')
                                     ->maxLength(255)
                                     ->label('Nombre del autor'),
+
+                                Forms\Components\Section::make('Tour relacionado (CTA)')
+                                    ->icon('heroicon-o-ticket')
+                                    ->description('Aparece una caja con foto, precio y botón al final del artículo. Elige un tour o, si no hay uno exacto, una categoría. Vacío = no se muestra caja.')
+                                    ->schema([
+                                        Forms\Components\Select::make('related_tour_id')
+                                            ->label('Tour relacionado')
+                                            ->options(fn (): array => Tour::published()->orderBy('title_es')->pluck('title_es', 'id')->all())
+                                            ->searchable()
+                                            ->preload()
+                                            ->live()
+                                            ->afterStateUpdated(function ($state, Forms\Set $set): void {
+                                                if ($state) {
+                                                    $set('related_region_id', null);
+                                                }
+                                            })
+                                            ->helperText('Escribe para buscar entre los tours publicados. Si eliges un tour, la caja muestra su foto, su precio y un botón al tour.'),
+                                        Forms\Components\Select::make('related_region_id')
+                                            ->label('O una categoría (destino)')
+                                            ->options(fn (): array => Region::active()->orderBy('order')->pluck('name_es', 'id')->all())
+                                            ->searchable()
+                                            ->live()
+                                            ->afterStateUpdated(function ($state, Forms\Set $set): void {
+                                                if ($state) {
+                                                    $set('related_tour_id', null);
+                                                }
+                                            })
+                                            ->helperText('Úsalo solo si no hay un tour exacto. El botón lleva al listado de tours de ese destino.'),
+                                        Forms\Components\TextInput::make('cta_label_es')
+                                            ->maxLength(80)
+                                            ->label('Texto del botón (Español)')
+                                            ->helperText('Opcional. Vacío = "Ver tour" (o "Ver tours en <destino>" si elegiste una categoría).'),
+                                        Forms\Components\TextInput::make('cta_label_en')
+                                            ->maxLength(80)
+                                            ->label('Texto del botón (English)')
+                                            ->helperText('Opcional. Vacío = "View tour" (o "See tours in <destino>").'),
+                                        Forms\Components\TextInput::make('cta_label_pt')
+                                            ->maxLength(80)
+                                            ->label('Texto del botón (Português)')
+                                            ->helperText('Opcional. Vacío = "Ver tour" (o "Ver tours em <destino>").'),
+                                    ]),
                             ]),
 
                         // ── Publication settings ──────────────────────────

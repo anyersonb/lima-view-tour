@@ -1,0 +1,16 @@
+/* Caja "Tour relacionado" al final del artículo del blog (resources/views/blog/show.blade.php). CSS plano, sin build. */
+.blog-cta { margin: 2.5rem 0 0; border: 1px solid #e5e0d4; border-radius: 1rem; overflow: hidden; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.08); display: flex; flex-direction: column; }
+.blog-cta__media { display: block; aspect-ratio: 16 / 9; background: #f3efe6; overflow: hidden; }
+.blog-cta__media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.blog-cta__body { padding: 1.25rem; display: flex; flex-direction: column; gap: .5rem; }
+.blog-cta__eyebrow { font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #153f32; opacity: .75; margin: 0; }
+.blog-cta__title { font-size: 1.25rem; line-height: 1.3; font-weight: 700; color: #153f32; margin: 0; }
+.blog-cta__price { font-size: 1rem; color: #153f32; margin: 0; }
+.blog-cta__price strong { font-size: 1.25rem; }
+.blog-cta__btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin-top: .5rem; padding: .625rem 1.5rem; border-radius: 9999px; background: #153f32; color: #fff; font-weight: 600; text-decoration: none; align-self: flex-start; }
+.blog-cta__btn:hover, .blog-cta__btn:focus-visible { background: #0f2e25; color: #fff; text-decoration: none; }
+@media (min-width: 640px) {
+  .blog-cta { flex-direction: row; }
+  .blog-cta--tour .blog-cta__media { flex: 0 0 40%; aspect-ratio: auto; min-height: 220px; }
+  .blog-cta__body { padding: 1.5rem; justify-content: center; }
+}

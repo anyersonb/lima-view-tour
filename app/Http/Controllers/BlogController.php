@@ -88,6 +88,9 @@ class BlogController extends Controller
             ->limit(3)
             ->get();
 
-        return view('blog.show', compact('post', 'related'));
+        // Caja "Tour relacionado": null si no hay relación o el tour/región ya no está activo.
+        $relatedCta = $post->relatedCta($locale);
+
+        return view('blog.show', compact('post', 'related', 'relatedCta'));
     }
 }

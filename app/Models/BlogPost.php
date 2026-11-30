@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 use App\Models\Concerns\HasLocalizedSlug;
 
@@ -55,6 +56,75 @@ class BlogPost extends Model
                 $post->reading_minutes = (int) ceil($wordCount / 200);
             }
         });
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // CTA "Tour relacionado" (caja al final del artículo)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    public function relatedTour(): BelongsTo
+    {
+        return $this->belongsTo(Tour::class, 'related_tour_id');
+    }
+
+    public function relatedRegion(): BelongsTo
+    {
+        return $this->belongsTo(Region::class, 'related_region_id');
+    }
+
+    /**
+     * Datos listos para pintar la caja "Tour relacionado", o null si no hay
+     * nada que mostrar (sin relación, tour borrado/despublicado, región
+     * inactiva). Fallback silencioso: el artículo nunca falla por esto.
+     * Un tour tiene prioridad sobre una categoría si el editor cargó ambos.
+     *
+     * @return array{type: string, url: string, label: string, tour: ?Tour, region: ?Region}|null
+     */
+    public function relatedCta(?string $locale = null): ?array
+    {
+        $locale = in_array($locale, self::AVAILABLE_LOCALES, true) ? $locale : app()->getLocale();
+        $custom = trim((string) ($this->{"cta_label_{$locale}"} ?? ''));
+
+        if ($this->related_tour_id) {
+            $tour = Tour::published()->find($this->related_tour_id);
+            if (! $tour) {
+                return null;
+            }
+
+            return [
+                'type' => 'tour',
+                'url' => route('tours.show', ['locale' => $locale, 'slug' => $tour->slugFor($locale)]),
+                'label' => $custom !== '' ? $custom : ['es' => 'Ver tour', 'en' => 'View tour', 'pt' => 'Ver tour'][$locale],
+                'tour' => $tour,
+                'region' => null,
+            ];
+        }
+
+        if ($this->related_region_id) {
+            $region = Region::active()->find($this->related_region_id);
+            if (! $region) {
+                return null;
+            }
+
+            $name = (string) ($region->{"name_{$locale}"} ?: $region->name_es);
+            $url = in_array($region->slug, ['lima', 'ica', 'cusco'], true)
+                ? route('tours.category', ['locale' => $locale, 'categoria' => $region->slug])
+                : route('tours.index', ['locale' => $locale, 'destino' => $region->slug]);
+
+            return [
+                'type' => 'region',
+                'url' => $url,
+                'label' => $custom !== '' ? $custom : [
+                    'es' => 'Ver tours en ' . $name,
+                    'en' => 'See tours in ' . $name,
+                    'pt' => 'Ver tours em ' . $name,
+                ][$locale],
+                'tour' => null,
+                'region' => $region,
+            ];
+        }
+
+        return null;
     }
 
     // ──────────────────────────────────────────────────────────────────────────

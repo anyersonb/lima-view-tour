@@ -53,6 +53,12 @@
     $customSchema = $post->schemaJsonLd($locale);
 @endphp
 
+@push('head')
+@if ($relatedCta)
+<link rel="stylesheet" href="{{ asset('css/blog-cta.css') }}?v=20261201a">
+@endif
+@endpush
+
 @push('schema')
 @if ($customSchema)
 <x-schema-raw :json="$customSchema" />
@@ -164,6 +170,35 @@
                  itemprop="articleBody">
                 {!! $post->body !!}
             </div>
+
+            {{-- ── CTA "Tour relacionado" (Admin → Blog → Datos). Vacío o tour despublicado = no se pinta. ── --}}
+            @if ($relatedCta)
+                @php
+                    $ctaTour = $relatedCta['tour'];
+                    $ctaRegion = $relatedCta['region'];
+                    $ctaImg = $ctaTour
+                        ? (\App\Support\ImageVariants::card($ctaTour->cover_image, '(min-width:640px) 360px, 100vw')['src'] ?: $ctaTour->cover_url)
+                        : null;
+                    $ctaTitle = $ctaTour ? $ctaTour->title : (string) ($ctaRegion->{'name_' . $locale} ?: $ctaRegion->name_es);
+                @endphp
+                <aside class="blog-cta blog-cta--{{ $relatedCta['type'] }}" aria-label="{{ $L('Tour relacionado', 'Related tour', 'Tour relacionado') }}">
+                    @if ($ctaTour && $ctaImg)
+                        <a href="{{ $relatedCta['url'] }}" class="blog-cta__media" tabindex="-1" aria-hidden="true"
+                           data-ga-cta="blog_tour_relacionado" data-ga-location="blog">
+                            <img src="{{ $ctaImg }}" alt="{{ $ctaTitle }}" loading="lazy" width="480" height="270">
+                        </a>
+                    @endif
+                    <div class="blog-cta__body">
+                        <p class="blog-cta__eyebrow">{{ $ctaTour ? $L('Tour relacionado', 'Related tour', 'Tour relacionado') : $L('Te puede interesar', 'You may also like', 'Pode lhe interessar') }}</p>
+                        <p class="blog-cta__title"><strong>{{ $ctaTitle }}</strong></p>
+                        @if ($ctaTour && (float) $ctaTour->price > 0)
+                            <p class="blog-cta__price">{{ $L('Desde', 'From', 'A partir de') }} <strong>US${{ number_format((float) $ctaTour->price, 0) }}</strong></p>
+                        @endif
+                        <a href="{{ $relatedCta['url'] }}" class="blog-cta__btn"
+                           data-ga-cta="blog_tour_relacionado" data-ga-location="blog">{{ $relatedCta['label'] }}</a>
+                    </div>
+                </aside>
+            @endif
 
             {{-- Tags --}}
             @if (! empty($post->tags))
