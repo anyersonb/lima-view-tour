@@ -469,7 +469,7 @@ main h1, main h2, main h3 { text-wrap: balance; }
 .fh-search:focus-within { box-shadow: 0 0 0 3px rgba(11, 64, 57, .3), 0 8px 22px rgba(6, 72, 57, .13); }
 .fh-search input:focus-visible { outline: 0; }
 .fh-search__btn { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 13px 0 15px; border: 0; border-radius: 24px; background: #153f32; color: #fff; font: inherit; font-size: 14.5px; font-weight: 800; cursor: pointer; transition: background var(--ease); }
-.fh-search__btn:hover { background: #153f32; }
+.fh-search__btn:hover { background: #153f32; filter: brightness(1.15); }
 .fh-search__btn svg { width: 14px; height: 14px; }
 .fh-quick__lead { display: flex; align-items: center; gap: 12px; margin: 14px 0 10px; font-size: 13.5px; font-weight: 700; color: #153f32; text-align: center; }
 .fh-quick__lead::before, .fh-quick__lead::after { content: ""; flex: 1 1 0; height: 1px; background: #d8d0bf; }
