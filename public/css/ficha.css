@@ -13,7 +13,7 @@
   --fi-ink: #142821;
   --fi-muted: #52645c;
   --fi-line: #e0e8e1;
-  --fi-cta: #084b37;
+  --fi-cta: #153f32;
   --fi-gold-ink: #855a20;
   --fi-focus: #c69a45;
   display: flow-root; /* contiene el margen superior de las migas: sin franja blanca (body bg-white) entre header y página */
@@ -312,7 +312,7 @@
   .fi-bar__price small { display: block; font-family: 'Roboto', sans-serif; font-size: 11.5px; font-weight: 600; color: #55695c; }
   .fi-bar__actions { display: flex; align-items: center; gap: 8px; flex: 1; justify-content: flex-end; min-width: 0; }
   .fi-bar__wa { flex: none; width: 48px; height: 48px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: #fff; color: #128c4a; border: 2px solid #25d366; }
-  .fi-bar__cta { font-family: inherit; flex: 1; max-width: 220px; min-width: 0; border: 0; border-radius: 11px; background: #0b4b36; color: #fff; font-size: 14px; font-weight: 800; min-height: 48px; padding: 0 12px; }
+  .fi-bar__cta { font-family: inherit; flex: 1; max-width: 220px; min-width: 0; border: 0; border-radius: 11px; background: #153f32; color: #fff; font-size: 14px; font-weight: 800; min-height: 48px; padding: 0 12px; }
   .fi-bar__cta:active { background: #063a2b; }
   html.has-resbar .lvt-wa { display: none !important; } /* !important: el <a> del WhatsApp flotante trae display:flex inline; en la ficha móvil su acceso vive dentro de la barra */
 }

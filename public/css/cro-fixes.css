@@ -36,7 +36,7 @@ button.bg-orange-500.text-white:hover,
 }
 .m-cta:focus-visible,
 .lvt-qty-btn:focus-visible,
-.lvt-card-cta:focus-visible { outline: 3px solid #154b3a; outline-offset: 2px; }
+.lvt-card-cta:focus-visible { outline: 3px solid #153f32; outline-offset: 2px; }
 .m-compact-head { font-size: 11px; padding: 9px 12px; }
 
 /* --------------------------------------------------------------------------
@@ -58,7 +58,7 @@ button.bg-orange-500.text-white:hover,
   border-radius: 50%;
 }
 .m-mini-grid .m-input-row { height: 48px; }
-.m-input-row:focus-within { outline: 2px solid #154b3a; outline-offset: 1px; }
+.m-input-row:focus-within { outline: 2px solid #153f32; outline-offset: 1px; }
 .lvt-date-input { font-size: 16px; min-height: 36px; }
 
 /* Ficha: flechas del slider y contador de la galería */
@@ -92,7 +92,7 @@ button.bg-orange-500.text-white:hover,
    A3 / A4 · WhatsApp flotante (variables usadas por el estilo inline del <a>)
    -------------------------------------------------------------------------- */
 .lvt-wa.is-away { opacity: 0; pointer-events: none; transform: scale(.85); }
-.lvt-wa:focus-visible { outline: 3px solid #fff; outline-offset: 3px; box-shadow: 0 0 0 6px #154b3a; }
+.lvt-wa:focus-visible { outline: 3px solid #fff; outline-offset: 3px; box-shadow: 0 0 0 6px #153f32; }
 
 @media (max-width: 1023.98px) {
   :root { --wa-size: 48px; --wa-right: 12px; --wa-bottom: 16px; }
@@ -112,7 +112,7 @@ button.bg-orange-500.text-white:hover,
 /* --------------------------------------------------------------------------
    A6 · Ficha: imagen principal como <img> real
    -------------------------------------------------------------------------- */
-.m-hero { background: #154b3a; overflow: hidden; }
+.m-hero { background: #153f32; overflow: hidden; }
 .m-hero__img {
   position: absolute; inset: 0;
   width: 100%; height: 100%;
@@ -146,7 +146,7 @@ button.bg-orange-500.text-white:hover,
 @media (min-width: 1024px) { .lvt-reviews-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .lvt-reviews-grid > article { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 
-.lvt-reviews-cta { background: #154b3a; color: #fff; padding: 48px 20px; text-align: center; }
+.lvt-reviews-cta { background: #153f32; color: #fff; padding: 48px 20px; text-align: center; }
 .lvt-reviews-cta__inner { max-width: 640px; margin: 0 auto; }
 .lvt-reviews-cta h2 { font-size: clamp(28px, 7vw, 40px); line-height: 1.1; margin: 0; }
 .lvt-reviews-cta p { margin: 14px 0 0; font-size: 16px; line-height: 1.5; color: rgba(255, 255, 255, .88); }
@@ -195,7 +195,7 @@ button.bg-orange-500.text-white:hover,
   min-height: 44px; min-width: 44px; padding: 0 12px; background: none; border: 0;
   font-size: 14px; font-weight: 700; color: #855A20; text-decoration: underline; cursor: pointer;
 }
-.lvt-trip-summary__change:focus-visible { outline: 2px solid #154b3a; outline-offset: 2px; border-radius: 8px; }
+.lvt-trip-summary__change:focus-visible { outline: 2px solid #153f32; outline-offset: 2px; border-radius: 8px; }
 
 /* B12 · Confianza en el paso de pago */
 .lvt-pay-trust {

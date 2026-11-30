@@ -430,10 +430,10 @@
 .cf-payment-methods legend { margin-bottom:8px;font-size:13px;font-weight:750; }
 .cf-payment-method { display:flex;align-items:center;gap:9px;min-height:53px;padding:8px 10px;border:1px solid #d6dfd6;border-radius:11px;background:#fff;color:#173f31;font-size:13px;font-weight:700;cursor:pointer; }
 .cf-payment-method:has(input:checked) { border-color:#27674e;background:#f0f7f0; }
-.cf-payment-method input { width:16px;height:16px;margin:0;accent-color:#15533f;flex:none; }
+.cf-payment-method input { width:16px;height:16px;margin:0;accent-color:#153f32;flex:none; }
 .cf-method-icon { display:grid;place-items:center;width:30px;height:28px;flex:none;border-radius:7px;background:#e6efe8; }
 .cf-method-icon svg { width:19px;height:19px; }
-.cf-checkout .cf-pay-now { min-height:49px;font-size:14px;background:#15533f;color:#fff;border:0;border-radius:12px; }
+.cf-checkout .cf-pay-now { min-height:49px;font-size:14px;background:#153f32;color:#fff;border:0;border-radius:12px; }
 .cf-payment-footer { display:flex;flex-wrap:wrap;gap:6px 12px;justify-content:space-between;align-items:center;margin-top:10px;font-size:11px;color:#53695c; }
 .cf-payment-footer button { padding:0;background:transparent;border:0;color:#315d48;text-decoration:underline;font:inherit;cursor:pointer; }
 .cf-checkout .cf-payment-status { font-size:11px;color:#53695c; }
@@ -449,10 +449,10 @@
 .cf-recommendations { display:grid;gap:10px; }
 .cf-recommendation { display:grid;grid-template-columns:94px minmax(0,1fr);gap:12px;align-items:center;padding:9px;border:1px solid #dce5d8;border-radius:13px;background:#fff; }
 .cf-recommendation img { display:block;width:94px;height:90px;object-fit:cover;border-radius:8px; }
-.cf-recommendation h3 { margin:0;font-size:15px;color:#15533f; }
+.cf-recommendation h3 { margin:0;font-size:15px;color:#153f32; }
 .cf-recommendation p { margin:4px 0 8px;font-size:12px; }
 .cf-recommendation button { padding:7px 12px; }
-.cf-browse-tours { display:inline-block;margin-top:14px;color:#15533f;font-size:13px; }
+.cf-browse-tours { display:inline-block;margin-top:14px;color:#153f32;font-size:13px; }
 .cf-recommendation:not(:has(img)) { grid-template-columns:minmax(0,1fr); }
 .cf-remove-tour { display:inline-flex;align-items:center;justify-content:center;gap:4px;max-width:100%;min-height:32px;margin-top:4px;padding:4px 2px;border:0;border-radius:6px;background:transparent;color:#853c35;font-size:11px;font-weight:700; }
 .cf-remove-tour svg { width:14px;height:14px;flex:none; }
@@ -460,9 +460,9 @@
 .cf-cart-empty { grid-column:1/-1;grid-row:auto; }
 .cf-cart-empty>.cf-panel-head, .cf-cart-empty>.cf-panel-intro, .cf-cart-empty>.cf-total-card { display:none; }
 .cf-empty-cart-copy { padding:18px 16px;border-radius:14px;background:#edf5ed; }
-.cf-empty-cart-copy h2 { margin:0 0 6px;color:#173f32;font:700 clamp(25px,4vw,34px) 'Raleway','Roboto',system-ui,sans-serif; }
+.cf-empty-cart-copy h2 { margin:0 0 6px;color:#153f32;font:700 clamp(25px,4vw,34px) 'Raleway','Roboto',system-ui,sans-serif; }
 .cf-empty-cart-copy p { margin:0;color:#365e4c;font-size:14px; }
-.cf-empty-recommendation-title { margin:18px 0 10px;color:#173f32;font-size:16px; }
+.cf-empty-recommendation-title { margin:18px 0 10px;color:#153f32;font-size:16px; }
 @media(min-width:860px) {
   .cf-empty-recommendations { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .cf-empty-recommendations .cf-recommendation { grid-template-columns:minmax(0,1fr); }
@@ -509,7 +509,7 @@
 /* Casilla de términos (la maqueta no la trae; el cobro la exige) en el estilo de la maqueta */
 .cf-terms-wrap { margin-top:12px; }
 .cf-terms { display:flex; gap:10px; align-items:flex-start; font-size:12px; line-height:1.5; color:#4f6659; cursor:pointer; margin-top:0; }
-.cf-terms input { margin:2px 0 0; accent-color:#15533f; width:20px; height:20px; flex:0 0 20px; }
+.cf-terms input { margin:2px 0 0; accent-color:#153f32; width:20px; height:20px; flex:0 0 20px; }
 .cf-terms a, .cf-linkbtn { color:#185b3d; text-decoration:underline; text-underline-offset:2px; font-weight:700; }
 .cf-linkbtn { background:none; border:0; padding:0; font:inherit; font-weight:700; cursor:pointer; }
 .cf-terms-wrap .cf-field-err { margin-top:6px; }
@@ -562,7 +562,7 @@
 
 /* ── Correcciones del gate visual (ojo, 25-nov) ── */
 /* R2: radios y casillas nativos en verde de marca (el plugin de forms los dejaba azules y redondeados) */
-.cf-page input[type="radio"], .cf-page input[type="checkbox"] { appearance:auto; -webkit-appearance:auto; background-image:none; background-color:transparent; color:#15533f; accent-color:#15533f; }
+.cf-page input[type="radio"], .cf-page input[type="checkbox"] { appearance:auto; -webkit-appearance:auto; background-image:none; background-color:transparent; color:#153f32; accent-color:#153f32; }
 .cf-page input[type="checkbox"] { border-radius:3px; }
 .cf-page input[type="radio"]:checked, .cf-page input[type="checkbox"]:checked, .cf-page input[type="radio"]:focus, .cf-page input[type="checkbox"]:focus { background-image:none; background-color:transparent; border-color:currentColor; box-shadow:none; }
 /* R3: las ventanas están fuera de .cf-page: fuente y foco propios */
@@ -630,7 +630,27 @@
 .cf-paymode-dot { width:16px;height:16px;border-radius:50%;border:1.5px solid #285842;background:#fff;box-shadow:inset 0 0 0 3px #fff;background-color:#285842; }
 .cf-page .cf-terms { font-size:12.5px;color:#203d32;align-items:center; }
 .cf-page .cf-terms .cf-linkbtn { color:inherit;font-weight:400;text-decoration:underline; }
-.cf-page .cf-checkout .cf-pay-now { background:#254e3d;border-radius:9px;font-size:15px; }
+.cf-page .cf-checkout .cf-pay-now { background:#153f32;border-radius:9px;font-size:15px; }
 .cf-info-row--highlight { padding:12px;border-radius:10px;background:#dce9dc; }
 .cf-payment-methods[hidden] { display:none!important; }
 #cf-sheet-body .cf-info-list + .cf-solid-btn { width:100%;margin-top:4px; }
+/* 29-nov loop ojo 1 */
+.cf-page .cf-tour-extra span[aria-hidden] { display:inline-block;text-decoration:none;transform:translateY(-1px); }
+.cf-page .cf-total-left small { white-space:nowrap; }
+@media (max-width:365px) { .cf-page .cf-total-left small { font-size:10.5px; } }
+.cf-page .cf-checkout #cf-pago { border:0;border-radius:0;padding:0;background:transparent;margin-top:18px; }
+.cf-sheet .cf-x:focus { outline:none; }
+.cf-sheet .cf-x:focus-visible { outline:2px solid #285842;outline-offset:2px;box-shadow:none; }
+@media (min-width:860px) {
+  .cf-page .cf-tour-item { grid-template-columns:112px minmax(0,1fr) 150px;gap:16px;padding:20px 0; }
+  .cf-page .cf-tour-media { gap:10px; }
+  .cf-page .cf-tour-photo { width:112px;height:112px; }
+  .cf-page .cf-tour-media .cf-edit { font-size:14px;min-height:40px; }
+  .cf-page .cf-tour-name { font-size:18px;line-height:1.25;margin-bottom:8px; }
+  .cf-page .cf-reservation-facts { gap:7px; }
+  .cf-page .cf-reservation-fact em { font-size:13px; }
+  .cf-page .cf-reservation-fact b { font-size:14px; }
+  .cf-page .cf-reservation-fact i, .cf-page .cf-reservation-fact i svg { width:17px;height:17px;flex-basis:17px; }
+  .cf-page .cf-tour-body>.cf-tour-extra { font-size:14px; }
+  .cf-page .cf-remove-tour { font-size:14px; }
+}
