@@ -69,7 +69,7 @@
     @else
         <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
     @endif
-    <meta name="theme-color" content="#15474B">
+    <meta name="theme-color" content="#153f32">
     <meta name="author" content="{{ $siteName }}">
     @isset($settings['seo_default_keywords'])
         <meta name="keywords" content="{{ $settings['seo_default_keywords'] }}">

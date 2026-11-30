@@ -434,7 +434,7 @@ main h1, main h2, main h3 { text-wrap: balance; }
 
 /* ---- Cabecera sólida del home (verde bosque, "ES" compacto, hamburguesa cuadrada) ---- */
 .lvt-lang-short { display: none; }
-.lvt-page-home .site-header[data-variant="solid"] { background: #064839; box-shadow: none; }
+.lvt-page-home .site-header[data-variant="solid"] { background: #153f32; box-shadow: none; }
 .lvt-page-home .site-header__bar { min-height: 72px; }
 .lvt-page-home .site-header button[aria-haspopup="listbox"] { background: #135a49; border: 0; border-radius: 14px; min-height: 44px; min-width: 52px; justify-content: center; font-weight: 800; }
 .lvt-page-home .site-header__hamburger { background: #135a49; border-radius: 14px; width: 48px; height: 48px; }

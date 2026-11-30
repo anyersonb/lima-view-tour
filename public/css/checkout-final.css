@@ -576,3 +576,61 @@
 .cf-payment-top h3 { font-weight:700; }
 .cf-per-person { font-size:10.5px; }
 .cf-sheet .cf-solid-btn, .cf-sheet .cf-light-btn { font-family:inherit; }
+
+/* ── 29-nov (Anyerson, nota de voz): tarjetas de tour más llenas en móvil — foto, título, datos,
+      Editar y "¿Qué incluye?" más grandes para aprovechar el espacio en blanco. Ícono de billetes en el total. ── */
+@media (max-width:859px) {
+  .cf-page .cf-tour-item { grid-template-columns:80px minmax(0,1fr) 100px;gap:9px;padding:16px 0 14px; }
+  .cf-page .cf-tour-media { gap:8px; }
+  .cf-page .cf-tour-photo { width:80px;height:84px;border-radius:12px; }
+  .cf-page .cf-tour-media .cf-edit { font-size:12.5px;min-height:36px;padding:8px 3px; }
+  .cf-page .cf-tour-name { font-size:14px;line-height:1.2;margin-bottom:7px; }
+  .cf-page .cf-reservation-facts { gap:5px;margin:3px 0 5px; }
+  .cf-page .cf-reservation-fact { gap:5px;line-height:1.3; }
+  .cf-page .cf-reservation-fact > span { white-space:nowrap; }
+  .cf-page .cf-reservation-fact i { width:15px;height:15px;flex-basis:15px; }
+  .cf-page .cf-reservation-fact i svg { width:15px;height:15px; }
+  .cf-page .cf-reservation-fact em { font-size:11px; }
+  .cf-page .cf-reservation-fact b { font-size:12px; }
+  .cf-page .cf-reservation-facts { margin-bottom:0; }
+  .cf-page .cf-tour-body>.cf-tour-extra { font-size:12px;margin-top:0;padding-top:0; }
+  .cf-page .cf-price-side { padding-left:8px; }
+  .cf-page .cf-final-price { font-size:15.5px;padding:12px 3px; }
+  .cf-page .cf-remove-tour { font-size:12.5px; }
+}
+@media (max-width:365px) {
+  .cf-page .cf-tour-item { grid-template-columns:64px minmax(0,1fr) 90px;gap:6px; }
+  .cf-page .cf-tour-photo { width:64px;height:70px; }
+  .cf-page .cf-tour-name { font-size:12.5px; }
+  .cf-page .cf-reservation-fact em { font-size:9.5px; }
+  .cf-page .cf-reservation-fact b { font-size:10.5px; }
+  .cf-page .cf-tour-media .cf-edit { font-size:11px; }
+  .cf-page .cf-final-price { font-size:13.5px; }
+}
+.cf-page .cf-total-icon { width:46px;height:46px;min-width:46px;padding:0;font-size:0; }
+.cf-page .cf-total-icon svg { width:32px;height:32px;display:block; }
+
+/* ── 29-nov: parte de pago tal cual Lima_View_Tours_Checkout(1).html (solo 100%) ── */
+.cf-page .cf-payment-top { background:#dce9dc;border-radius:11px;padding:12px 12px 14px;gap:6px; }
+.cf-page .cf-payment-top h3 { font-size:19px;margin:0 0 2px; }
+.cf-page #cf-breakdown li { font-size:13px;line-height:1.4;color:#203d32; }
+.cf-page #cf-breakdown li b { font-weight:700;white-space:nowrap; }
+.cf-page .cf-payment-top .cf-payment-total { border-top:1px solid #c8d7cb;padding-top:8px;margin-top:2px;align-items:center; }
+.cf-page .cf-payment-top .cf-payment-total span { display:inline;font-size:13px;color:#203d32; }
+.cf-page .cf-payment-top .cf-payment-total strong { font:700 15px/1.2 system-ui,'Roboto',sans-serif;color:#203d32; }
+.cf-page .cf-payment-due { display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid #c8d7cb;padding-top:10px;margin-top:2px;text-align:left!important; }
+.cf-page .cf-payment-top .cf-payment-due span { display:inline;font-size:15px;font-weight:750;color:#203d32; }
+.cf-page .cf-payment-top .cf-payment-due strong { font:750 21px/1.1 system-ui,'Roboto',sans-serif;color:#203d32;white-space:nowrap; }
+.cf-paymode { margin:14px 0 4px; }
+.cf-paymode-title { font-weight:750;font-size:15px;color:#203d32;margin:0 0 7px; }
+.cf-paymode-option { display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:center;min-height:55px;padding:9px 10px;border:1px solid #ccd9ce;border-radius:12px;background:#d5e7d5;box-shadow:inset 3px 0 #427455;font-size:13px;color:#203d32; }
+.cf-paymode-option small { display:block;font-size:11px;color:#4f665a;margin-top:1px; }
+.cf-paymode-option strong { font-weight:750; }
+.cf-paymode-amount { text-align:right;white-space:nowrap; }
+.cf-paymode-dot { width:16px;height:16px;border-radius:50%;border:1.5px solid #285842;background:#fff;box-shadow:inset 0 0 0 3px #fff;background-color:#285842; }
+.cf-page .cf-terms { font-size:12.5px;color:#203d32;align-items:center; }
+.cf-page .cf-terms .cf-linkbtn { color:inherit;font-weight:400;text-decoration:underline; }
+.cf-page .cf-checkout .cf-pay-now { background:#254e3d;border-radius:9px;font-size:15px; }
+.cf-info-row--highlight { padding:12px;border-radius:10px;background:#dce9dc; }
+.cf-payment-methods[hidden] { display:none!important; }
+#cf-sheet-body .cf-info-list + .cf-solid-btn { width:100%;margin-top:4px; }

@@ -592,7 +592,7 @@
 @media(min-width:560px){.fx .overlay{align-items:center}}
 
 /* Calendario flatpickr (el popup cuelga del <body>, fuera de .fx) */
-.flatpickr-day.selected,.flatpickr-day.selected:hover{background:#15474B!important;border-color:#15474B!important}
+.flatpickr-day.selected,.flatpickr-day.selected:hover{background:#154b3a!important;border-color:#154b3a!important}
 .flatpickr-day:hover,.flatpickr-day.prevMonthDay:hover,.flatpickr-day.nextMonthDay:hover{background:#15474b22!important}
 .lvt-fp-foot{padding:8px 12px 10px;border-top:1px solid #e6e6e6;text-align:left}
 .lvt-fp-foot p{margin:0;font-size:11.5px;line-height:1.35}

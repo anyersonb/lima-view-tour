@@ -1,7 +1,7 @@
 // ── Tokens de referencia ──────────────────────────────────────────────────
-// teal-800  : #0f3438
-// teal-700  : #15474b
-// teal-900  : #0a2326
+// teal-800  : #153f32
+// teal-700  : #154b3a
+// teal-900  : #0a261d
 // dorado    : #c8944a
 // amber-400 : #fbbf24
 // orange-500: #e29347
@@ -11,7 +11,7 @@
 
     // Variante sólida: fondo teal oscuro
     &[data-variant="solid"] {
-        background-color: #0f3438; // teal-800
+        background-color: #153f32; // teal-800
         @apply text-white shadow-md;
     }
 
@@ -88,7 +88,7 @@ body:has(.site-header[data-variant="solid"]) {
     padding: 0 4px;
     border-radius: 9999px;
     background-color: #c8944a; // dorado
-    color: #0f3438;             // teal-800 (texto oscuro sobre dorado)
+    color: #153f32;             // teal-800 (texto oscuro sobre dorado)
     font-size: 10px;
     font-weight: 700;
     line-height: 18px;

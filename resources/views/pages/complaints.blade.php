@@ -288,20 +288,20 @@
     .lvt-cb__meta { display: grid; gap: .75rem; grid-template-columns: 1fr; font-size: .95rem; }
     .lvt-cb__meta dt, .lvt-cb__code-box dt { font-size: .72rem; text-transform: uppercase; letter-spacing: .12em; color: #6b7280; font-weight: 600; }
     .lvt-cb__meta dd { margin: .15rem 0 0; color: #111827; }
-    .lvt-cb__provider { background: #f0f7f7; border-radius: .75rem; padding: .9rem 1rem; color: #0f3438; font-size: .92rem; line-height: 1.6; overflow-wrap: anywhere; }
+    .lvt-cb__provider { background: #f0f7f5; border-radius: .75rem; padding: .9rem 1rem; color: #153f32; font-size: .92rem; line-height: 1.6; overflow-wrap: anywhere; }
     .lvt-cb__provider h3 { font-weight: 700; margin-bottom: .35rem; }
     .lvt-cb__provider a { text-decoration: underline; }
     .lvt-cb__set { border: 0; padding: 0; margin: 0; min-width: 0; }
-    .lvt-cb__set > legend { font-family: inherit; font-weight: 700; font-size: 1.05rem; color: #15474b; padding: 0 0 .75rem; width: 100%; border-bottom: 1px solid #dcecec; margin-bottom: 1rem; }
+    .lvt-cb__set > legend { font-family: inherit; font-weight: 700; font-size: 1.05rem; color: #154b3a; padding: 0 0 .75rem; width: 100%; border-bottom: 1px solid #dcece7; margin-bottom: 1rem; }
     .lvt-cb__set > * + * { margin-top: 1rem; }
     .lvt-cb__grid { display: grid; gap: 1rem; grid-template-columns: 1fr; }
     .lvt-cb__grid--amount { grid-template-columns: 1fr 1fr; align-items: start; margin-top: 0; }
     .lvt-cb__field { min-width: 0; }
-    .lvt-cb__field label, .lvt-cb__label { display: block; font-size: .9rem; font-weight: 600; color: #0f3438; margin-bottom: .35rem; }
+    .lvt-cb__field label, .lvt-cb__label { display: block; font-size: .9rem; font-weight: 600; color: #153f32; margin-bottom: .35rem; }
     .lvt-cb__field input[type=text], .lvt-cb__field input[type=tel], .lvt-cb__field input[type=email],
     .lvt-cb__field select, .lvt-cb__field textarea {
         display: block; width: 100%; box-sizing: border-box; min-height: 48px; padding: .7rem .9rem; font-size: 16px; line-height: 1.4;
-        border: 1px solid #8ebdbf; border-radius: .6rem; background: #fff; color: #111827; font-family: inherit;
+        border: 1px solid #8ebfb0; border-radius: .6rem; background: #fff; color: #111827; font-family: inherit;
     }
     .lvt-cb__field textarea { resize: vertical; }
     .lvt-cb__field input:focus, .lvt-cb__field select:focus, .lvt-cb__field textarea:focus { outline: 2px solid #e29347; outline-offset: 1px; border-color: #e29347; }
@@ -309,25 +309,25 @@
     .lvt-cb__hint { margin-top: .3rem; font-size: .8rem; color: #4b5563; }
     .lvt-cb__err { margin-top: .35rem; font-size: .88rem; font-weight: 600; color: #b01a1c; }
     .lvt-cb__check { display: flex; align-items: flex-start; gap: .7rem; min-height: 44px; padding: .35rem 0; cursor: pointer; font-size: .95rem; line-height: 1.5; color: #1f2937; }
-    .lvt-cb__check input { flex: none; width: 22px; height: 22px; margin-top: .1rem; accent-color: #15474b; }
+    .lvt-cb__check input { flex: none; width: 22px; height: 22px; margin-top: .1rem; accent-color: #154b3a; }
     .lvt-cb__radios { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
     .lvt-cb__radio { display: inline-flex; align-items: center; gap: .55rem; min-height: 44px; cursor: pointer; }
-    .lvt-cb__radio input, .lvt-cb__type input { width: 22px; height: 22px; flex: none; accent-color: #15474b; }
+    .lvt-cb__radio input, .lvt-cb__type input { width: 22px; height: 22px; flex: none; accent-color: #154b3a; }
     .lvt-cb__types { display: grid; gap: .65rem; grid-template-columns: 1fr; }
-    .lvt-cb__type { display: flex; align-items: flex-start; gap: .7rem; padding: .8rem .9rem; border: 1px solid #b9d9da; border-radius: .75rem; cursor: pointer; min-height: 44px; }
-    .lvt-cb__type:has(input:checked) { border-color: #15474b; background: #f0f7f7; }
-    .lvt-cb__type strong { display: block; color: #0f3438; }
+    .lvt-cb__type { display: flex; align-items: flex-start; gap: .7rem; padding: .8rem .9rem; border: 1px solid #b9dad0; border-radius: .75rem; cursor: pointer; min-height: 44px; }
+    .lvt-cb__type:has(input:checked) { border-color: #154b3a; background: #f0f7f5; }
+    .lvt-cb__type strong { display: block; color: #153f32; }
     .lvt-cb__type small { display: block; margin-top: .15rem; font-size: .85rem; line-height: 1.45; color: #374151; }
     .lvt-cb__fine { font-size: .82rem; color: #4b5563; line-height: 1.55; }
-    .lvt-cb__fine a, .lvt-cb__legal a { color: #15474b; text-decoration: underline; }
-    .lvt-cb__submit { display: block; width: 100%; min-height: 52px; padding: .9rem 1.25rem; border: 0; border-radius: 999px; background: #15474b; color: #fff; font-weight: 700; font-size: 1rem; cursor: pointer; font-family: inherit; }
-    .lvt-cb__submit:hover { background: #0f3438; }
+    .lvt-cb__fine a, .lvt-cb__legal a { color: #154b3a; text-decoration: underline; }
+    .lvt-cb__submit { display: block; width: 100%; min-height: 52px; padding: .9rem 1.25rem; border: 0; border-radius: 999px; background: #154b3a; color: #fff; font-weight: 700; font-size: 1rem; cursor: pointer; font-family: inherit; }
+    .lvt-cb__submit:hover { background: #153f32; }
     .lvt-cb__submit:focus-visible { outline: 3px solid #e29347; outline-offset: 2px; }
     .lvt-cb__success { text-align: center; }
     .lvt-cb__success:focus { outline: none; }
-    .lvt-cb__code-box { display: grid; gap: 1rem; padding: 1rem; background: #f0f7f7; border-radius: .75rem; }
-    .lvt-cb__code { font-size: 1.6rem; font-weight: 800; letter-spacing: .04em; color: #15474b; overflow-wrap: anywhere; }
-    .lvt-cb__link { display: inline-flex; align-items: center; min-height: 44px; color: #15474b; font-weight: 600; text-decoration: underline; }
+    .lvt-cb__code-box { display: grid; gap: 1rem; padding: 1rem; background: #f0f7f5; border-radius: .75rem; }
+    .lvt-cb__code { font-size: 1.6rem; font-weight: 800; letter-spacing: .04em; color: #154b3a; overflow-wrap: anywhere; }
+    .lvt-cb__link { display: inline-flex; align-items: center; min-height: 44px; color: #154b3a; font-weight: 600; text-decoration: underline; }
     .lvt-cb__legal { margin-top: 1.5rem; padding: 1rem 0 0; border-top: 1px solid #e5e7eb; font-size: .85rem; color: #374151; line-height: 1.6; }
     .lvt-cb__legal p + p { margin-top: .6rem; }
     .lvt-cb__legal a { display: inline-block; padding: .65rem 0; }

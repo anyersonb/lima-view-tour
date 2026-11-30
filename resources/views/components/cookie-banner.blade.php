@@ -85,7 +85,7 @@
         left: 0;
         right: 0;
         z-index: 9500;
-        background-color: #15474B;
+        background-color: #154b3a;
         color: #fff;
         padding: 16px 20px;
         box-shadow: 0 -4px 24px rgba(0,0,0,0.25);
@@ -131,7 +131,7 @@
                     border-radius: 6px;
                     border: 2px solid #fff;
                     background-color: #fff;
-                    color: #15474B;
+                    color: #154b3a;
                     font-size: 0.875rem;
                     font-weight: 600;
                     cursor: pointer;
@@ -151,7 +151,7 @@
                     border-radius: 6px;
                     border: 2px solid #fff;
                     background-color: #fff;
-                    color: #15474B;
+                    color: #154b3a;
                     font-size: 0.875rem;
                     font-weight: 600;
                     cursor: pointer;

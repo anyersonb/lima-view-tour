@@ -90,7 +90,7 @@
 @section('body_class', 'lvt-page-checkout lvt-page-checkout-final')
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261125b">
+<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261129b">
 @endpush
 
 @section('content')
@@ -184,7 +184,7 @@
                 @endforeach
             </div>
             <div class="cf-total-card">
-                <div class="cf-total-left"><div class="cf-total-icon" aria-hidden="true">▤</div><div><strong>{{ __('checkout_ui.cf_total_title') }}</strong><small>{{ $totalMeta }}</small></div></div>
+                <div class="cf-total-left"><div class="cf-total-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="14" width="22" height="12" rx="2" fill="#f3e2bf"/><rect x="7" y="10.5" width="20" height="11" rx="2" fill="#f7ead0"/><rect x="9" y="7" width="20" height="11" rx="2" fill="#fffaf0"/><circle cx="19" cy="12.5" r="2.6"/><path d="M12 10v5m14-5v5"/><path d="M4 4.5v3m-1.5-1.5h3M29 23v2.6M27.7 24.3h2.6" stroke-width="1.4"/></svg></div><div><strong>{{ __('checkout_ui.cf_total_title') }}</strong><small>{{ $totalMeta }}</small></div></div>
                 <div class="cf-total-right">
                     <div class="cf-total-save">{{ $totalSave > 0 ? '◆ ' . __('checkout_ui.cf_total_save', ['amount' => $fmtShort($totalSave), 'pct' => $totalPct]) : __('checkout_ui.cf_no_discount') }}</div>
                     <strong class="cf-total-number">{{ $usd($total) }}</strong>
@@ -257,11 +257,22 @@
                                 <li><div>{{ $c['title_snapshot'] }}@if ($c['pax'] > 1) <small>× {{ $c['pax'] }}</small>@endif</div><b>{{ $usd($c['current']) }}</b></li>
                             @endforeach
                         </ul>
-                        <div class="cf-payment-total"><span>{{ __('checkout_ui.cf_pay_total') }}</span><strong id="cf-summary-today" aria-live="polite">{{ $usd($checkout['modes']['full']['due']) }}</strong></div>
+                        <div class="cf-payment-total"><span>{{ __('checkout_ui.cf_pay_total') }}</span><strong>{{ $usd($total) }}</strong></div>
+                        <div class="cf-payment-due"><span>{{ __('checkout_ui.cf_pay_today') }}</span><strong id="cf-summary-today" aria-live="polite">{{ $usd($checkout['modes']['full']['due']) }}</strong></div>
+                    </div>
+
+                    {{-- Modalidad: solo 100% (decisión Anyerson 25/28-nov). La maqueta trae 50% y "paga después": no se muestran. --}}
+                    <div class="cf-paymode" role="group" aria-labelledby="cf-paymode-title">
+                        <p class="cf-paymode-title" id="cf-paymode-title">{{ __('checkout_ui.cf_paymode_title') }}</p>
+                        <div class="cf-paymode-option" aria-current="true">
+                            <span class="cf-paymode-dot" aria-hidden="true"></span>
+                            <span><strong>{{ __('checkout_ui.cf_paymode_full') }}</strong><small>{{ __('checkout_ui.cf_paymode_full_desc') }}</small></span>
+                            <span class="cf-paymode-amount"><strong>{{ $usd($checkout['modes']['full']['due']) }}</strong><small>{{ __('checkout_ui.cf_paymode_today') }}</small></span>
+                        </div>
                     </div>
 
                     @if ($hasGateway)
-                    <fieldset class="cf-payment-methods">
+                    <fieldset class="cf-payment-methods" @if (! ($methods['culqi'] && $methods['paypal'])) hidden @endif>
                         <legend>{{ __('checkout_ui.cf_pay_method') }}</legend>
                         @if ($methods['culqi'])
                         <label class="cf-payment-method">
@@ -282,7 +293,7 @@
                     <div class="cf-terms-wrap">
                         <label class="cf-terms">
                             <input type="checkbox" name="accept_terms" value="1" id="cf-terms" required>
-                            <span>{{ __('checkout_ui.cf_terms_a') }} <button type="button" class="cf-linkbtn" id="cf-terms-link">{{ __('checkout_ui.cf_terms_link') }}</button> {{ __('checkout_ui.cf_terms_b') }} <a href="{{ $legal['terms'] }}" target="_blank" rel="noopener">{{ __('checkout_ui.cf_terms_legal') }}</a>.</span>
+                            <span>{{ __('checkout_ui.cf_terms_a') }} <button type="button" class="cf-linkbtn" id="cf-terms-link">{{ __('checkout_ui.cf_terms_link') }}</button>.</span>
                         </label>
                         <div class="cf-field-err" id="cf-error-terms" role="alert">{{ __('checkout_ui.cf_terms_invalid') }}</div>
                     </div>
@@ -292,9 +303,6 @@
                     @else
                     <p class="cf-payment-status" data-no-gateway>{{ __('checkout_ui.cf_no_gateway') }} @if ($waNumber)<a href="https://wa.me/{{ $waNumber }}" rel="noopener" target="_blank">WhatsApp</a>@endif</p>
                     @endif
-                    <div class="cf-payment-footer">
-                        <button type="button" id="cf-view-conditions">{{ __('checkout_ui.cf_conditions') }}</button>
-                    </div>
                     <p class="cf-payment-status" id="cf-status" role="status" aria-live="polite"></p>
                 </section>
             </section>
@@ -344,7 +352,7 @@
 
 <template id="cf-tpl-conditions">
     <div class="cf-info-list">
-        <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cond_cancel') }}</strong>{{ filled($legalTexts['cancellation'] ?? null) ? $legalTexts['cancellation'] : __('checkout_payment.cancellation_full') }}</div>
+        <div class="cf-info-row cf-info-row--highlight"><strong>{{ __('checkout_ui.cf_cond_cancel') }}</strong>{{ filled($legalTexts['cancellation'] ?? null) ? $legalTexts['cancellation'] : __('checkout_payment.cancellation_full') }}</div>
         <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cond_pickup') }}</strong>{{ __('checkout_ui.cf_cond_pickup_body') }}</div>
         <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cond_pay') }}</strong>{{ __('checkout_ui.cf_cond_pay_body') }}</div>
         @if (filled($legalTexts['refund_days'] ?? null))
