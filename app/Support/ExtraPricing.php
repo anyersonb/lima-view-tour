@@ -12,7 +12,8 @@ use Illuminate\Validation\ValidationException;
  * salen siempre de la base de datos. Todo lo que llegue en la petición es hostil.
  *
  * Unidades: per_person = (adultos + niños) × precio · per_adult = adultos × precio ·
- * per_vehicle = 1 × precio (precio fijo del servicio).
+ * per_vehicle = 1 × precio (precio fijo del servicio) · per_item = cantidad elegida (1..adultos+niños) × precio.
+ * Si el extra pide un dato (requires_note) se guarda limpio en details['note'].
  */
 final class ExtraPricing
 {
@@ -49,6 +50,9 @@ final class ExtraPricing
                 'direction' => isset($entry['direction']) && is_string($entry['direction']) ? trim($entry['direction']) : null,
                 'date' => isset($entry['date']) && is_string($entry['date']) ? trim($entry['date']) : null,
                 'time' => isset($entry['time']) && is_string($entry['time']) ? trim($entry['time']) : null,
+                // Solo per_item: cantidad (texto crudo; resolve() la valida) y dato libre del cliente.
+                'qty' => isset($entry['qty']) && is_scalar($entry['qty']) ? trim((string) $entry['qty']) : null,
+                'note' => isset($entry['note']) && is_string($entry['note']) ? $entry['note'] : null,
             ];
         }
 
@@ -69,6 +73,8 @@ final class ExtraPricing
                 'direction' => $d['direction'] ?? null,
                 'date' => $d['date'] ?? null,
                 'time' => $d['time'] ?? null,
+                'qty' => isset($row['quantity']) ? (string) (int) $row['quantity'] : null,
+                'note' => isset($d['note']) && is_string($d['note']) ? $d['note'] : null,
             ];
         }
 
@@ -135,11 +141,34 @@ final class ExtraPricing
                 }
             }
 
-            $qty = match ($extra->unit) {
-                Extra::UNIT_ADULT => max(0, $adults),
-                Extra::UNIT_VEHICLE => 1,
-                default => max(0, $adults + $children),
-            };
+            $pax = max(0, $adults + $children);
+            if ($extra->unit === Extra::UNIT_ITEM) {
+                $qty = self::itemQuantity($s['qty'] ?? null, $pax, $strict, $id);
+                if ($qty === null) {
+                    continue;
+                }
+            } else {
+                $qty = match ($extra->unit) {
+                    Extra::UNIT_ADULT => max(0, $adults),
+                    Extra::UNIT_VEHICLE => 1,
+                    default => $pax,
+                };
+            }
+
+            if ($extra->requires_note) {
+                $note = self::cleanNote($s['note'] ?? null);
+                if ($note === '') {
+                    if ($strict) {
+                        throw ValidationException::withMessages(["extras.{$id}.note" => __('extras.note_required')]);
+                    }
+                    continue;
+                }
+                $details = ($details ?? []) + ['note' => $note];
+                $label = $extra->localized('note_label', $locale);
+                if ($label !== null) {
+                    $details['note_label'] = $label;
+                }
+            }
             $unitPrice = round((float) $extra->price, 2);
             $line = round($unitPrice * $qty, 2);
 
@@ -157,6 +186,31 @@ final class ExtraPricing
         }
 
         return ['items' => $items, 'total' => round($total, 2)];
+    }
+
+    /** Cantidad de un extra por unidad: entero 1..$max. Strict: inválida = error; no-strict: se recorta al máximo. */
+    private static function itemQuantity(?string $raw, int $max, bool $strict, int $id): ?int
+    {
+        $valid = $raw !== null && ctype_digit($raw) && strlen($raw) <= 3 && (int) $raw >= 1;
+        if ($valid && (int) $raw <= $max) {
+            return (int) $raw;
+        }
+        if ($strict) {
+            throw ValidationException::withMessages(["extras.{$id}.qty" => __('extras.qty_invalid', ['max' => $max])]);
+        }
+
+        // Recálculo (p. ej. bajaron pasajeros): se recorta; sin pasajeros no hay unidades que cobrar.
+        return ($valid && $max >= 1) ? $max : null;
+    }
+
+    /** Dato libre del cliente: sin etiquetas ni caracteres de control, espacios colapsados, máx. NOTE_MAX. */
+    public static function cleanNote(?string $raw): string
+    {
+        $t = strip_tags((string) $raw);
+        $t = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $t) ?? '';
+        $t = trim(preg_replace('/\s+/u', ' ', $t) ?? '');
+
+        return mb_substr($t, 0, Extra::NOTE_MAX);
     }
 
     /**

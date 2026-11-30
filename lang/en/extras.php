@@ -7,10 +7,13 @@ return [
     'direction_invalid' => 'Choose the transfer direction.',
     'date_invalid' => 'Enter a valid transfer date (today or later).',
     'time_invalid' => 'Enter the transfer time (24-hour format, for example 14:30).',
+    'note_required' => 'Please fill in the detail this extra asks for (for example the size).',
+    'qty_invalid' => 'Choose a valid quantity (1 to :max).',
     'unit' => [
         'per_person' => 'per person',
         'per_adult' => 'per adult',
         'per_vehicle' => 'per vehicle',
+        'per_item' => 'per item',
     ],
     'direction' => [
         'hotel_airport' => 'Hotel → airport',

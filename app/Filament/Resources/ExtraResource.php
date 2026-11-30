@@ -67,7 +67,7 @@ class ExtraResource extends Resource
                     Forms\Components\Select::make('unit')->label('Cómo se cobra')
                         ->options(Extra::unitLabels())
                         ->default(Extra::UNIT_PERSON)->required()->native(false)->in(Extra::UNITS)
-                        ->helperText('"Por persona" cobra el precio por cada adulto y cada niño. "Por adulto" solo cuenta a los adultos. "Por vehículo" es un precio fijo por reserva, sin importar cuántas personas viajen.'),
+                        ->helperText('"Por persona" cobra el precio por cada adulto y cada niño. "Por adulto" solo cuenta a los adultos. "Por vehículo" es un precio fijo por reserva, sin importar cuántas personas viajen. "Por unidad" deja que el cliente elija la cantidad (por ejemplo 2 pares de zapatos o 1 bastón), hasta el número de viajeros.'),
                 ])->columns(2),
 
             Forms\Components\Section::make('Datos que pide al cliente')
@@ -75,6 +75,19 @@ class ExtraResource extends Resource
                     Forms\Components\Toggle::make('requires_transfer_details')
                         ->label('Es un traslado (pedir trayecto, fecha y hora)')
                         ->helperText('Actívalo para el traslado hotel y aeropuerto: el cliente elegirá el trayecto (hotel a aeropuerto o aeropuerto a hotel), la fecha y la hora. Para extras normales déjalo apagado.'),
+                    Forms\Components\Toggle::make('requires_note')->live()
+                        ->label('Pide un dato al cliente')
+                        ->helperText('Actívalo si necesitas una respuesta del cliente, por ejemplo la talla de los zapatos. Aparece un campo de texto obligatorio cuando marca el extra, y su respuesta sale en la reserva y en los correos.'),
+                    Forms\Components\TextInput::make('note_label_es')->label('Texto de la pregunta (Español)')->maxLength(160)
+                        ->placeholder('Talla de cada par (ej.: 40 y 42)')
+                        ->required(fn (Forms\Get $get) => (bool) $get('requires_note'))
+                        ->visible(fn (Forms\Get $get) => (bool) $get('requires_note')),
+                    Forms\Components\TextInput::make('note_label_en')->label('Texto de la pregunta (Inglés)')->maxLength(160)
+                        ->helperText('Si lo dejas vacío, se muestra la pregunta en español.')
+                        ->visible(fn (Forms\Get $get) => (bool) $get('requires_note')),
+                    Forms\Components\TextInput::make('note_label_pt')->label('Texto de la pregunta (Portugués)')->maxLength(160)
+                        ->helperText('Si lo dejas vacío, se muestra la pregunta en español.')
+                        ->visible(fn (Forms\Get $get) => (bool) $get('requires_note')),
                 ]),
 
             Forms\Components\Section::make('Dónde se ofrece')
