@@ -88,7 +88,7 @@
         @if ($stars)
             <p class="fh-card__rate">
                 <span class="fh-stars" role="img" aria-label="{{ number_format((float) $p['rating']['rating'], 1) }} / 5">@for ($i = 1; $i <= 5; $i++)<svg viewBox="0 0 24 24" aria-hidden="true" class="{{ $i <= $stars ? 'on' : 'off' }}"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6L2.5 9.4l6.6-.8L12 2.5z" fill="currentColor"/></svg>@endfor</span>
-                <a href="#opiniones" class="fh-card__opin">{{ $L('Ver opiniones', 'See reviews', 'Ver opiniões') }} <span aria-hidden="true">›</span></a>
+                <a href="{{ ($p['url'] ?? '#') }}#resenas" class="fh-card__opin">{{ $L('Ver opiniones', 'See reviews', 'Ver opiniões') }} <span aria-hidden="true">›</span></a>
             </p>
         @endif
 

@@ -201,9 +201,13 @@ class HomeFinalDataTest extends TestCase
 
     // ─── 3. Elige tu experiencia ─────────────────────────────────────────
 
-    public function test_pick_tours_null_sin_destacados(): void
+    public function test_pick_tours_sin_destacados_usa_el_reparto_automatico_y_sin_tours_publicados_es_null(): void
     {
+        // Sprint SEO 30-nov: sin tours elegidos en Ajustes se reparte 1 por destino entre los publicados (ya no exige is_featured).
         $this->tour(['is_featured' => false]);
+        $this->assertCount(1, HomeFinalSections::pickTours());
+
+        Tour::query()->update(['is_published' => false]);
         $this->assertNull(HomeFinalSections::pickTours());
     }
 

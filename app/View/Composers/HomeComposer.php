@@ -18,7 +18,7 @@ use Illuminate\View\View;
  *
  * Variables: $homeSearch, $homeStar, $homeCompare, $homeStats,
  * $homeReviewStats, $homePromo y (home FINAL) $homeChips, $homePick,
- * $homeDestinations, $homeTrust, $homeReviews y (home TAL CUAL) $homeApi. Ver contrato-datos.md.
+ * $homeDestinations, $homeTrust, $homeSeoText, $homeGuides, $homeReviews y (home TAL CUAL) $homeApi. Ver contrato-datos.md.
  */
 class HomeComposer
 {
@@ -37,6 +37,8 @@ class HomeComposer
             'homeChips' => $this->safe('chips', static fn () => ($search['has_options'] ?? false) ? HomeSearchChips::all() : []) ?? [],
             'homePick' => $this->safe('pick', static fn () => HomeFinalSections::pickTours()),
             'homeDestinations' => $this->safe('destinations', static fn () => HomeFinalSections::destinations()) ?? [],
+            'homeSeoText' => $this->safe('seo_text', static fn () => HomeFinalSections::seoText()),
+            'homeGuides' => $this->safe('guides', static fn () => HomeFinalSections::guides()),
             'homeTrust' => $this->safe('trust', static fn () => HomeFinalSections::trust()),
             // Ventanas (sheets) del home TAL CUAL: endpoints JSON, WhatsApp oficial y sugerencias.
             'homeApi' => $this->safe('api', static fn () => HomeFinalSections::api(null, $search)),

@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\BlogPost;
 use App\Models\Region;
 use App\Models\Setting;
 use App\Models\Testimonial;
@@ -34,10 +35,24 @@ class HomeFinalSections
 
     // ─── "Elige tu experiencia" ──────────────────────────────────────────
 
+    /** Setting con los tours elegidos a mano para "Elige tu experiencia" (Ajustes -> Home). */
+    public const PICK_SETTING = 'home_featured_tours';
+
+    /** Setting con los artículos elegidos para "Guías para planear tu viaje". */
+    public const GUIDES_SETTING = 'home_guides_posts';
+
+    /** Máximo de tarjetas en "Guías para planear tu viaje". */
+    public const GUIDES_MAX = 6;
+
+    /** Orden del reparto automático de "Elige tu experiencia": uno por destino. */
+    public const PICK_BUCKETS = ['lima', 'ica', 'nazca', 'cusco'];
+
     /**
-     * Tours destacados (is_featured, publicados), en el orden manual de
-     * "featured_order" (NULL al final) y luego `order`; máx. 4. No se
-     * completa con tours no destacados: sin destacados = null (ocultar).
+     * Tours de "Elige tu experiencia" (máx. 4):
+     *  1) los que el cliente eligió en Ajustes -> Home ("Tours destacados de la home"), en ese orden
+     *     (solo publicados; si ninguno sigue publicado se pasa al automático);
+     *  2) automático: UN tour por destino (Lima, Ica/Paracas, Nazca, Cusco/Machu Picchu), ver autoPickTours().
+     * Sin ningún tour publicado = null (la vista oculta la sección).
      *
      * @return array<int, array<string, mixed>>|null
      */
@@ -45,19 +60,226 @@ class HomeFinalSections
     {
         $locale = self::locale($locale);
 
-        $tours = Tour::published()->featured()
-            ->with(['region', 'category'])
-            ->orderByRaw('featured_order IS NULL')
-            ->orderBy('featured_order')
-            ->ordered()
-            ->limit(self::PICK_MAX)
-            ->get();
+        $tours = self::configuredTours();
+        if ($tours->isEmpty()) {
+            $tours = self::autoPickTours();
+        }
 
         if ($tours->isEmpty()) {
             return null;
         }
 
-        return $tours->map(fn (Tour $t) => self::pickCard($t, $locale))->all();
+        return $tours->map(fn (Tour $t) => self::pickCard($t, $locale))->values()->all();
+    }
+
+    /**
+     * Ids guardados en un Setting de lista ordenada (JSON). Acepta [3, 5] o [{"tour_id": 3}, ...] (repetidor del
+     * admin). Descarta todo lo que no sea un entero positivo (en producción hay estados crudos de formulario
+     * guardados como arrays), sin repetidos y respetando el orden.
+     *
+     * @return array<int, int>
+     */
+    public static function settingIds(string $key, string $field, int $max): array
+    {
+        $raw = Setting::get($key);
+        $rows = is_string($raw) ? json_decode($raw, true) : $raw;
+        if (! is_array($rows)) {
+            return [];
+        }
+
+        $ids = [];
+        foreach ($rows as $row) {
+            $v = is_array($row) ? ($row[$field] ?? null) : $row;
+            if (! is_scalar($v) || ! preg_match('/^\d+$/', (string) $v) || (int) $v < 1) {
+                continue;
+            }
+            $ids[(int) $v] = (int) $v;
+        }
+
+        return array_slice(array_values($ids), 0, $max);
+    }
+
+    /** @return EloquentCollection<int, Tour> */
+    private static function configuredTours(): EloquentCollection
+    {
+        $ids = self::settingIds(self::PICK_SETTING, 'tour_id', self::PICK_MAX);
+        if ($ids === []) {
+            return new EloquentCollection;
+        }
+
+        $byId = Tour::published()->with(['region', 'category'])->whereIn('id', $ids)->get()->keyBy('id');
+
+        return new EloquentCollection(array_values(array_filter(array_map(fn (int $id) => $byId[$id] ?? null, $ids))));
+    }
+
+    /**
+     * Reparto automático (campo vacío): 1 Lima, 1 Ica/Paracas, 1 Nazca, 1 Cusco/Machu Picchu, en ese orden.
+     * El destino sale de la región del tour y, para Nazca y Machu Picchu (pueden no tener región propia: los de
+     * Nazca cuelgan de la región Ica), de palabras del slug/título. Dentro de cada destino manda el orden de
+     * "Más comprados" (destacados primero, featured_order, order); en Nazca se prefiere el tour sin otros destinos
+     * en el slug (el específico, no el combo con Huacachina). Si algún destino no tiene tours, se completa hasta
+     * 4 con otros publicados.
+     *
+     * @return EloquentCollection<int, Tour>
+     */
+    public static function autoPickTours(): EloquentCollection
+    {
+        $all = Tour::published()->with(['region', 'category'])
+            ->orderByDesc('is_featured')
+            ->orderByRaw('featured_order IS NULL')
+            ->orderBy('featured_order')
+            ->ordered()
+            ->orderBy('id')
+            ->limit(300)
+            ->get();
+
+        $buckets = array_fill_keys(self::PICK_BUCKETS, []);
+        foreach ($all as $t) {
+            $b = self::destinationBucket($t);
+            if ($b !== null) {
+                $buckets[$b][] = $t;
+            }
+        }
+        // Nazca "puro": primero el tour sin otros destinos en el slug (no el combo con Huacachina/Paracas/Ballestas).
+        $mixed = fn (Tour $t): int => preg_match('/huacachina|paracas|ballestas|-ica(-|$)/', (string) $t->slug) === 1 ? 1 : 0;
+        usort($buckets['nazca'], fn (Tour $x, Tour $y) => $mixed($x) <=> $mixed($y));
+
+        $picked = [];
+        foreach (self::PICK_BUCKETS as $b) {
+            if ($buckets[$b] !== []) {
+                $picked[] = $buckets[$b][0];
+            }
+        }
+
+        $ids = array_map(fn (Tour $t) => $t->getKey(), $picked);
+        foreach ($all as $t) {
+            if (count($picked) >= self::PICK_MAX) {
+                break;
+            }
+            if (! in_array($t->getKey(), $ids, true)) {
+                $picked[] = $t;
+                $ids[] = $t->getKey();
+            }
+        }
+
+        return new EloquentCollection(array_slice($picked, 0, self::PICK_MAX));
+    }
+
+    /** Destino de un tour para el reparto automático: lima | ica | nazca | cusco | null. */
+    public static function destinationBucket(Tour $t): ?string
+    {
+        $text = Str::lower(Str::ascii(trim($t->slug.' '.$t->title_es)));
+        $region = Str::lower(Str::ascii((string) ($t->region->slug ?? $t->region->name_es ?? '')));
+
+        if ($region === 'lima') {
+            return 'lima';
+        }
+        if ($region === 'cusco') {
+            return 'cusco';
+        }
+        if (preg_match('/nazca|nasca/', $text)) {
+            return 'nazca';
+        }
+        if ($region === 'ica') {
+            return 'ica';
+        }
+        if (preg_match('/machu|cusco|cuzco|valle sagrado/', $text)) {
+            return 'cusco';
+        }
+        if (preg_match('/paracas|huacachina|ballestas|\bica\b/', $text)) {
+            return 'ica';
+        }
+        if (preg_match('/\blima\b/', $text)) {
+            return 'lima';
+        }
+
+        return null;
+    }
+
+    // ─── Texto SEO y guías del blog ──────────────────────────────────────
+
+    /**
+     * Bloque de texto SEO bajo "Tours por destino" (Ajustes -> Home). Solo el idioma activo (un texto en español
+     * bajo /en sería contenido en otro idioma). Sin texto visible = null: la vista no imprime NADA.
+     * El HTML pasa por la lista blanca de SeoContentHtml (h2, h3, h4, p, ul, ol, li, a, strong, em, br).
+     *
+     * @return array{title: ?string, html: string}|null
+     */
+    public static function seoText(?string $locale = null): ?array
+    {
+        $locale = self::locale($locale);
+        $raw = Setting::get('home_seo_text_'.$locale);
+        $html = SeoContentHtml::clean(is_string($raw) ? $raw : '');
+        if ($html === '') {
+            return null;
+        }
+
+        $title = Setting::get('home_seo_title_'.$locale);
+        $title = is_string($title) ? trim(strip_tags($title)) : '';
+
+        return ['title' => $title !== '' ? $title : null, 'html' => $html];
+    }
+
+    /**
+     * Artículos de "Guías para planear tu viaje a Perú": los elegidos en Ajustes -> Home (máx. 6, en orden) o, si
+     * no hay ninguno, los 4 iniciales buscados por título (Perú en 7 días, Qué conocer según tus gustos, Cuánto
+     * cuesta viajar, ¿Es seguro viajar?). Solo publicados y con contenido en el idioma activo. Ninguno = null
+     * (la vista oculta la sección).
+     *
+     * @return array<int, array{title: string, excerpt: string, url: string, image: ?string, width: int, height: int}>|null
+     */
+    public static function guides(?string $locale = null): ?array
+    {
+        $locale = self::locale($locale);
+        $base = fn () => BlogPost::published()->availableIn($locale);
+
+        $posts = collect();
+        $ids = self::settingIds(self::GUIDES_SETTING, 'post_id', self::GUIDES_MAX);
+        if ($ids !== []) {
+            $byId = $base()->whereIn('id', $ids)->get()->keyBy('id');
+            $posts = collect($ids)->map(fn (int $id) => $byId[$id] ?? null)->filter();
+        }
+
+        if ($posts->isEmpty()) {
+            $candidates = $base()->orderByDesc('published_at')->limit(300)->get();
+            $patterns = [
+                '/peru.{0,12}7 dias|7 dias.{0,12}peru|7 days.{0,12}peru|peru.{0,12}7 days/',
+                '/que conocer.{0,30}gustos|segun tus gustos|according to your (tastes|interests)|what to see.{0,30}(tastes|interests)|de acordo com (seus|os seus) gostos/',
+                '/cuanto cuesta.{0,20}viajar|how much (does it cost|is it).{0,25}(travel|trip)|quanto custa.{0,20}viajar/',
+                '/seguro.{0,12}viajar|viajar.{0,12}seguro|is it safe.{0,20}(travel|visit)|safe to travel|e seguro.{0,12}viajar/',
+            ];
+            foreach ($patterns as $re) {
+                $hit = $candidates->first(function (BlogPost $p) use ($re, $locale) {
+                    $hay = Str::lower(Str::ascii(trim($p->{"title_{$locale}"}.' '.$p->title_es.' '.$p->slug)));
+
+                    return preg_match($re, $hay) === 1;
+                });
+                if ($hit && ! $posts->contains('id', $hit->id)) {
+                    $posts->push($hit);
+                }
+            }
+        }
+
+        if ($posts->isEmpty()) {
+            return null;
+        }
+
+        return $posts->take(self::GUIDES_MAX)->map(function (BlogPost $p) use ($locale): array {
+            $excerpt = trim(strip_tags((string) $p->{"excerpt_{$locale}"}));
+            if ($excerpt === '') {
+                $excerpt = trim(preg_replace('/\s+/u', ' ', strip_tags(html_entity_decode((string) $p->{"body_{$locale}"}))) ?? '');
+            }
+            $cover = trim((string) $p->cover_image);
+
+            return [
+                'title' => trim((string) $p->{"title_{$locale}"}),
+                'excerpt' => Str::limit($excerpt, 140),
+                'url' => route('blog.show', ['locale' => $locale, 'slug' => $p->slugFor($locale)]),
+                'image' => $cover !== '' ? asset('storage/'.ltrim($cover, '/')) : null,
+                'width' => 640,
+                'height' => 360,
+            ];
+        })->values()->all();
     }
 
     /**
@@ -210,6 +432,7 @@ class HomeFinalSections
                 'description' => $text('description'),
                 'image' => (preg_match('/\.(heic|heif)$/i', (string) $r->hero_image) ? null : ImagePath::url($r->hero_image))
                     ?? $r->tours->map(fn (Tour $t) => ImagePath::url($t->cover_image))->filter()->first(), // HEIC/sin foto → portada real del 1er tour de la región
+                'image_alt' => $r->image_alt,
                 'url' => route('tours.category', ['locale' => $locale, 'categoria' => $r->slug]),
                 'tours_count' => $r->tours->count(),
                 'featured' => $i === 0,

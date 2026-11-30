@@ -124,6 +124,7 @@ class Settings extends Page implements HasForms
             'home_choose_items', 'pickup_zones', 'home_search_chips',
             'home_star_milestones_es', 'home_star_milestones_en', 'home_star_milestones_pt',
             'home_star_chips_es', 'home_star_chips_en', 'home_star_chips_pt',
+            'home_featured_tours', 'home_guides_posts',
         ];
         foreach ($repeaterKeys as $rk) {
             if (isset($rows[$rk]) && is_string($rows[$rk])) {
@@ -410,6 +411,14 @@ class Settings extends Page implements HasForms
                                     ->rows(3)
                                     ->placeholder("Descubra\no que\ntransforma você.")
                                     ->columnSpanFull(),
+                                TextInput::make('home_hero_alt_es')
+                                    ->label('Descripción de la imagen del hero (ES)')
+                                    ->placeholder('Tours en Perú con Lima View Tours')
+                                    ->maxLength(125)
+                                    ->helperText('Texto alternativo de la foto de fondo: lo leen Google y los lectores de pantalla. Vacío = se usa el que ves aquí.')
+                                    ->columnSpanFull(),
+                                TextInput::make('home_hero_alt_en')->label('Descripción de la imagen del hero (EN)')->placeholder('Tours in Peru with Lima View Tours')->maxLength(125)->columnSpanFull(),
+                                TextInput::make('home_hero_alt_pt')->label('Descripción de la imagen del hero (PT)')->placeholder('Tours no Peru com Lima View Tours')->maxLength(125)->columnSpanFull(),
                             ]),
 
                         // ── Stats ─────────────────────────────────────────────
@@ -572,6 +581,80 @@ class Settings extends Page implements HasForms
                                     ->helperText('Para chips como "Historia" o "Arqueología" apúntalos a una categoría existente (créala antes en Categorías si no existe).'),
                             ]),
 
+                        // ── Tours destacados de la home ───────────────────────
+                        \Filament\Forms\Components\Section::make('Tours destacados de la home ("Elige tu experiencia")')
+                            ->description('Los hasta 4 tours que salen en la primera tarjetera de la home. Se muestran en el orden de esta lista (arrastra para reordenar).')
+                            ->collapsible()
+                            ->collapsed()
+                            ->schema([
+                                Repeater::make('home_featured_tours')
+                                    ->label('Tours destacados de la home')
+                                    ->schema([
+                                        Select::make('tour_id')
+                                            ->label('Tour')
+                                            ->options(fn (): array => static::publishedTourOptions())
+                                            ->searchable()
+                                            ->required()
+                                            ->disableOptionsWhenSelectedInSiblingRepeaterItems(),
+                                    ])
+                                    ->maxItems(4)
+                                    ->defaultItems(0)
+                                    ->reorderable()
+                                    ->addActionLabel('Añadir tour')
+                                    ->itemLabel(fn (array $state): ?string => isset($state['tour_id']) && is_numeric($state['tour_id']) ? (static::publishedTourOptions()[(int) $state['tour_id']] ?? null) : null)
+                                    ->helperText('Elige hasta 4 tours; se muestran en este orden. Si lo dejas vacío, se eligen automáticamente uno por destino (Lima, Ica/Paracas, Nazca y Cusco/Machu Picchu). Solo aparecen tours publicados.')
+                                    ->columnSpanFull(),
+                            ]),
+
+                        // ── Texto SEO de la home ──────────────────────────────
+                        \Filament\Forms\Components\Section::make('Texto SEO (debajo de "Tours por destino")')
+                            ->description('Texto para Google (250–400 palabras). Si lo dejas vacío no se muestra. Redactado por la agencia SEO.')
+                            ->collapsible()
+                            ->collapsed()
+                            ->schema([
+                                Tabs::make('home_seo_langs')->tabs(array_map(
+                                    static fn (string $l, string $n): Tabs\Tab => Tabs\Tab::make($n)->schema([
+                                        TextInput::make("home_seo_title_{$l}")
+                                            ->label("Título del texto ({$n})")
+                                            ->maxLength(120)
+                                            ->helperText('Opcional. Se muestra como título de la sección. Vacío = el texto aparece sin título.'),
+                                        \Filament\Forms\Components\RichEditor::make("home_seo_text_{$l}")
+                                            ->label("Texto ({$n})")
+                                            ->toolbarButtons(['h2', 'h3', 'bold', 'italic', 'link', 'bulletList', 'orderedList', 'undo', 'redo'])
+                                            ->helperText('Texto para Google (250–400 palabras). Si lo dejas vacío no se muestra. Redactado por la agencia SEO.'),
+                                    ]),
+                                    ['es', 'en', 'pt'],
+                                    ['Español', 'English', 'Português'],
+                                )),
+                            ]),
+
+                        // ── Guías del blog ────────────────────────────────────
+                        \Filament\Forms\Components\Section::make('Guías para planear tu viaje (artículos del blog)')
+                            ->description('Tarjetas de artículos del blog que salen antes de las preguntas frecuentes.')
+                            ->collapsible()
+                            ->collapsed()
+                            ->schema([
+                                TextInput::make('home_guides_title_es')->label('Título de la sección (ES)')->placeholder('Guías para planear tu viaje a Perú')->columnSpanFull(),
+                                TextInput::make('home_guides_title_en')->label('Título de la sección (EN)')->placeholder('Guides to plan your trip to Peru')->columnSpanFull(),
+                                TextInput::make('home_guides_title_pt')->label('Título de la sección (PT)')->placeholder('Guias para planejar sua viagem ao Peru')->columnSpanFull(),
+                                Repeater::make('home_guides_posts')
+                                    ->label('Artículos a mostrar')
+                                    ->schema([
+                                        Select::make('post_id')
+                                            ->label('Artículo')
+                                            ->options(fn (): array => \App\Models\BlogPost::published()->orderBy('title_es')->pluck('title_es', 'id')->all())
+                                            ->searchable()
+                                            ->required()
+                                            ->disableOptionsWhenSelectedInSiblingRepeaterItems(),
+                                    ])
+                                    ->maxItems(6)
+                                    ->defaultItems(0)
+                                    ->reorderable()
+                                    ->addActionLabel('Añadir artículo')
+                                    ->itemLabel(fn (array $state): ?string => isset($state['post_id']) && is_numeric($state['post_id']) ? (\App\Models\BlogPost::find((int) $state['post_id'])?->title_es) : null)
+                                    ->helperText('Elige de 1 a 6 artículos publicados; se muestran en este orden. Si lo dejas vacío, se eligen solos los 4 iniciales (Perú en 7 días, Qué conocer según tus gustos, Cuánto cuesta viajar, ¿Es seguro viajar?) si existen. En inglés/portugués solo salen los artículos que tengan traducción.')
+                                    ->columnSpanFull(),
+                            ]),
                         // ── Tour estrella ─────────────────────────────────────
                         \Filament\Forms\Components\Section::make('⭐ Tour estrella')
                             ->description('Bloque grande con foto de UN tour que quieres destacar en el home. Si no eliges ningún tour, el bloque NO se muestra. La foto, precio y duración salen del propio tour (edítalos en Tours).')
@@ -1336,7 +1419,8 @@ class Settings extends Page implements HasForms
                 'home_footer_features', 'home_exp_tours', 'home_reco_items', 'home_faqs',
                 'home_choose_items', 'pickup_zones', 'home_search_chips',
                 'home_star_milestones_es', 'home_star_milestones_en', 'home_star_milestones_pt',
-                'home_star_chips_es', 'home_star_chips_en', 'home_star_chips_pt'];
+                'home_star_chips_es', 'home_star_chips_en', 'home_star_chips_pt',
+                'home_featured_tours', 'home_guides_posts'];
             if (in_array($key, $jsonRepeaterKeys, true)) {
                 Setting::set($key, json_encode(is_array($value) ? $value : []));
 

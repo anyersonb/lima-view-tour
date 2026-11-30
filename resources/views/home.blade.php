@@ -353,13 +353,17 @@
     </ul>
 </div>
 
+@php
+    // Alt del hero (Ajustes -> Home -> Hero). Vacío = texto por defecto en el idioma activo.
+    $heroAlt = trim(strip_tags((string) \App\Models\Setting::get('home_hero_alt_' . $locale))) ?: $L('Tours en Perú con Lima View Tours', 'Tours in Peru with Lima View Tours', 'Tours no Peru com Lima View Tours');
+@endphp
 @push('head')
     <link rel="preload" as="image" href="{{ $heroImgUrl }}" @if ($heroCustomSet) imagesrcset="{{ $heroCustomSet }}" imagesizes="{{ $heroSizes }}" @endif fetchpriority="high">
 @endpush
 
 <section class="fh-hero" aria-labelledby="hero-title">
-    <div class="fh-hero__bg" aria-hidden="true">
-        <img src="{{ $heroImgUrl }}" @if ($heroCustomSet) srcset="{{ $heroCustomSet }}" sizes="{{ $heroSizes }}" @endif alt=""
+    <div class="fh-hero__bg">
+        <img src="{{ $heroImgUrl }}" @if ($heroCustomSet) srcset="{{ $heroCustomSet }}" sizes="{{ $heroSizes }}" @endif alt="{{ $heroAlt }}"
              width="436" height="604" loading="eager" fetchpriority="high" decoding="async">
     </div>
     <div class="fh-hero__in">
@@ -489,7 +493,7 @@
         <h2 id="star-title" class="fh-star__h">{{ $fhSt['title'] }}</h2>
         <div class="fh-star">
             <a href="{{ $fhSt['url'] }}" class="fh-star__media"{!! $fhStSheet ? ' data-sheet-url="' . e($fhStSheet) . '"' : '' !!} data-ga-select data-ga-item-id="{{ $fhSt['tour']->getKey() }}" data-ga-item-name="{{ $fhSt['title'] }}" data-ga-price="{{ $fhSt['price'] }}" tabindex="-1" aria-hidden="true">
-                <img src="{{ $fhSt['image'] }}" alt="" loading="lazy" decoding="async" width="1280" height="900">
+                <img src="{{ $fhSt['image'] }}" alt="{{ $fhSt['title'] }}" loading="lazy" decoding="async" width="1280" height="900">
                 @if (filled($fhSt['badge'] ?? null))<span class="fh-star__badge">{{ $fhSt['badge'] }}</span>@endif
                 @if (filled($fhSt['headline'] ?? null) || filled($fhSt['subtitle'] ?? null) || count($fhSt['chips'] ?? []))
                     <span class="fh-star__over">
@@ -543,7 +547,7 @@
             @foreach ($fhDest as $di => $d)
                 <article class="fh-dcard{{ $di === 0 ? ' fh-dcard--big' : '' }}{{ empty($d['image']) ? ' fh-dcard--noimg' : '' }}" data-dest="{{ $d['slug'] ?? '' }}" data-dest-name="{{ $d['name'] }}">
                     @if (! empty($d['image']))
-                        <img src="{{ $d['image'] }}" alt="" class="fh-dcard__img" loading="lazy" decoding="async" width="{{ $di === 0 ? 1280 : 640 }}" height="{{ $di === 0 ? 700 : 640 }}">
+                        <img src="{{ $d['image'] }}" alt="{{ filled($d['image_alt'] ?? null) ? $d['image_alt'] : $L('Tours en ', 'Tours in ', 'Tours em ') . $d['name'] }}" class="fh-dcard__img" loading="lazy" decoding="async" width="{{ $di === 0 ? 1280 : 640 }}" height="{{ $di === 0 ? 700 : 640 }}">
                     @endif
                     <div class="fh-dcard__body">
                         @if (filled($d['eyebrow'] ?? null))<span class="fh-dcard__badge">{{ $d['eyebrow'] }}</span>@endif
@@ -560,6 +564,21 @@
                     </div>
                 </article>
             @endforeach
+        </div>
+    </div>
+</section>
+@endif
+
+{{-- ── TEXTO SEO (Ajustes -> Home -> "Texto SEO"): vacío = no se imprime NADA. HTML ya sanitizado por SeoContentHtml (lista blanca). ── --}}
+@if (! empty($homeSeoText))
+@push('head')
+    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261130a">
+@endpush
+<section class="fh-sec fh-seotext" aria-label="{{ $homeSeoText['title'] ?? $L('Sobre nuestros tours en Perú', 'About our tours in Peru', 'Sobre nossos tours no Peru') }}">
+    <div class="fh-wrap">
+        <div class="fh-seotext__in">
+            @if (filled($homeSeoText['title'] ?? null))<h2 class="fh-seotext__title">{{ $homeSeoText['title'] }}</h2>@endif
+            <div class="fh-seotext__body">{!! $homeSeoText['html'] !!}</div>
         </div>
     </div>
 </section>
@@ -693,7 +712,7 @@
                             <figure class="fh-rv" data-platform="{{ $c['platform'] ?? 'web' }}" data-destino="{{ $c['destination'] ?? '' }}" data-fotos="{{ ! empty($c['has_photos']) ? 1 : 0 }}">
                                 <div class="fh-rv__av">
                                     @if ($rvAvatarUrl)
-                                        <img src="{{ $rvAvatarUrl }}" alt="" loading="lazy" width="50" height="50">
+                                        <img src="{{ $rvAvatarUrl }}" alt="{{ $L('Foto de ', 'Photo of ', 'Foto de ') . $rvName }}" loading="lazy" width="50" height="50">
                                     @else
                                         <span aria-hidden="true">{{ $rvInitial }}</span>
                                     @endif
@@ -712,7 +731,7 @@
                                                 @click="review = { name: @js($rvName), meta: @js($rvMeta), quote: @js($rvQuote), rating: {{ $rvRating }}, avatar: @js($rvAvatarUrl), initial: @js($rvInitial) }; reviewModalOpen = true">{{ __('ui.see_more') }}</button>
                                     @endif
                                     @if (count($rvPhotoUrls))
-                                        <div class="fh-rv__photos">@foreach ($rvPhotoUrls as $pu)<button type="button" class="fh-rv__ph" data-lightbox="{{ $pu }}" aria-label="{{ $L('Ampliar foto', 'Enlarge photo', 'Ampliar foto') }}"><img src="{{ $pu }}" alt="" loading="lazy" decoding="async" width="120" height="100"></button>@endforeach</div>
+                                        <div class="fh-rv__photos">@foreach ($rvPhotoUrls as $pu)<button type="button" class="fh-rv__ph" data-lightbox="{{ $pu }}" aria-label="{{ $L('Ampliar foto', 'Enlarge photo', 'Ampliar foto') }}"><img src="{{ $pu }}" alt="{{ $L('Foto de una reseña de ', 'Photo from a review by ', 'Foto de uma avaliação de ') . $rvName }}" loading="lazy" decoding="async" width="120" height="100"></button>@endforeach</div>
                                     @endif
                                 </div>
                             </figure>
@@ -773,6 +792,42 @@
     </div>
 </section>
 
+{{-- ── GUÍAS PARA PLANEAR TU VIAJE (artículos del blog; H2 SEO id guides-title). Datos: $homeGuides (elegidos en Ajustes -> Home o 4 automáticos por título). Sin artículos = no se imprime NADA. ── --}}
+@if (! empty($homeGuides))
+@php
+    $fhGuides = array_slice(array_values(array_filter((array) $homeGuides, 'is_array')), 0, 6);
+    $fhGuideN = count($fhGuides);
+    $fhGuideCols = $fhGuideN <= 2 ? 'c2' : (($fhGuideN === 3 || $fhGuideN >= 5) ? 'c3' : 'c4');
+    $fhGuidesTitle = trim(strip_tags((string) \App\Models\Setting::get('home_guides_title_' . $locale)))
+        ?: $L('Guías para planear tu viaje a Perú', 'Guides to plan your trip to Peru', 'Guias para planejar sua viagem ao Peru');
+@endphp
+@push('head')
+    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261130a">
+@endpush
+<section class="fh-sec fh-guides-sec" id="guias" aria-labelledby="guides-title">
+    <div class="fh-wrap">
+        <h2 id="guides-title" class="fh-h2">{{ $fhGuidesTitle }}</h2>
+        <ul class="fh-guides fh-guides--{{ $fhGuideCols }}">
+            @foreach ($fhGuides as $g)
+                <li>
+                    <a href="{{ $g['url'] }}" class="fh-guide">
+                        @if (filled($g['image'] ?? null))
+                            <img src="{{ $g['image'] }}" alt="{{ $g['title'] }}" class="fh-guide__img" loading="lazy" decoding="async" width="{{ $g['width'] ?? 640 }}" height="{{ $g['height'] ?? 360 }}">
+                        @else
+                            <span class="fh-guide__ph" aria-hidden="true"></span>
+                        @endif
+                        <span class="fh-guide__body">
+                            <h3 class="fh-guide__title">{{ $g['title'] }}</h3>
+                            @if (filled($g['excerpt'] ?? null))<span class="fh-guide__txt">{{ $g['excerpt'] }}</span>@endif
+                            <span class="fh-guide__more">{{ $L('Leer guía', 'Read guide', 'Ler guia') }} <span aria-hidden="true">›</span></span>
+                        </span>
+                    </a>
+                </li>
+            @endforeach
+        </ul>
+    </div>
+</section>
+@endif
 {{-- ── PREGUNTAS FRECUENTES (H2 SEO id faq-title). details/summary: el texto está SIEMPRE en el HTML = microdatos FAQPage ── --}}
 @php
     $defaultHomeFaqs = \App\Support\HomeDefaults::faqs();

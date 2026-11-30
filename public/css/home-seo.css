@@ -1,0 +1,49 @@
+/* Home: bloque de texto SEO + "Guías para planear tu viaje a Perú" (30-nov-2026).
+   CSS plano (el build de producción no regenera clases Tailwind nuevas). Verde de marca #153f32.
+   Se enlaza SOLO desde resources/views/home.blade.php. */
+
+/* ── Texto SEO editorial ─────────────────────────────────────────── */
+.fh-seotext { margin-top: 44px; }
+.fh-seotext__in { max-width: 72ch; margin-inline: auto; color: #2b3a34; font-family: 'Roboto', 'Albert Sans', system-ui, sans-serif; font-size: 16px; line-height: 1.7; }
+.fh-seotext__title { margin: 0 0 14px; font-family: 'Raleway', 'Roboto', system-ui, sans-serif; font-weight: 700; font-size: clamp(23px, 5.4vw, 30px); line-height: 1.18; color: #153f32; }
+.fh-seotext__body > :first-child { margin-top: 0; }
+.fh-seotext__body > :last-child { margin-bottom: 0; }
+.fh-seotext__body p { margin: 0 0 1em; }
+.fh-seotext__body h2, .fh-seotext__body h3, .fh-seotext__body h4 { margin: 1.6em 0 .5em; font-family: 'Raleway', 'Roboto', system-ui, sans-serif; font-weight: 700; line-height: 1.25; color: #153f32; }
+.fh-seotext__body h2 { font-size: 22px; }
+.fh-seotext__body h3 { font-size: 18px; }
+.fh-seotext__body h4 { font-size: 16px; }
+.fh-seotext__body ul, .fh-seotext__body ol { margin: 0 0 1em; padding-left: 1.4em; }
+.fh-seotext__body ul { list-style: disc; }
+.fh-seotext__body ol { list-style: decimal; }
+.fh-seotext__body li { margin: .3em 0; }
+.fh-seotext__body a { color: #153f32; text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
+.fh-seotext__body a:hover, .fh-seotext__body a:focus-visible { color: #2a6e58; }
+.fh-seotext__body strong { color: #153f32; }
+@media (min-width: 1024px) { .fh-seotext { margin-top: 72px; } .fh-seotext__in { font-size: 17px; } }
+
+/* ── Guías del blog ──────────────────────────────────────────────── */
+.fh-guides-sec { margin-top: 44px; }
+.fh-guides-sec .fh-h2 { margin-bottom: 16px; }
+.fh-guides { list-style: none; margin: 0; padding: 0 0 6px; display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
+.fh-guides > li { flex: 0 0 78%; max-width: 320px; scroll-snap-align: start; }
+.fh-guide { display: flex; flex-direction: column; height: 100%; background: #fffdfa; border: 1px solid #ebe3d3; border-radius: 18px; overflow: hidden; color: inherit; text-decoration: none; }
+.fh-guide__img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #f1ead9; }
+.fh-guide__ph { display: block; width: 100%; aspect-ratio: 16 / 9; background: linear-gradient(135deg, #153f32, #2a6e58); }
+.fh-guide__body { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px; flex: 1; }
+.fh-guide__title { margin: 0; font-family: 'Raleway', 'Roboto', system-ui, sans-serif; font-weight: 700; font-size: 17px; line-height: 1.25; color: #153f32; }
+.fh-guide__txt { margin: 0; font-family: 'Roboto', 'Albert Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.5; color: #4a5a53; }
+.fh-guide__more { margin-top: auto; padding-top: 6px; font-weight: 700; font-size: 14px; color: #153f32; }
+.fh-guide:hover .fh-guide__title, .fh-guide:focus-visible .fh-guide__title { text-decoration: underline; text-underline-offset: 3px; }
+.fh-guide:focus-visible { outline: 3px solid #ffd500; outline-offset: 2px; }
+@media (min-width: 640px) {
+  .fh-guides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; gap: 18px; }
+  .fh-guides > li { max-width: none; }
+}
+@media (min-width: 1024px) {
+  .fh-guides-sec { margin-top: 72px; }
+  .fh-guides { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .fh-guides--c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fh-guides--c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) { .fh-guides { scroll-behavior: auto; } }
