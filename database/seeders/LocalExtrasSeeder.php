@@ -44,6 +44,27 @@ class LocalExtrasSeeder extends Seeder
                 'tag_es' => 'Prepara tu cóctel', 'tag_en' => 'Make your cocktail', 'tag_pt' => 'Prepare seu coquetel',
                 'price' => 12, 'unit' => Extra::UNIT_ADULT, 'requires_transfer_details' => false, 'order' => 3,
             ],
+            [
+                'name_es' => 'Alquiler de zapatos de trekking', 'name_en' => 'Trekking shoe rental', 'name_pt' => 'Aluguel de sapatos de trekking',
+                'description_es' => 'Zapatos de montaña en alquiler. Elige cuántos pares necesitas.',
+                'description_en' => 'Mountain shoes for rent. Choose how many pairs you need.',
+                'description_pt' => 'Sapatos de montanha para alugar. Escolha quantos pares precisa.',
+                'tag_es' => 'Alquiler de equipo', 'tag_en' => 'Gear rental', 'tag_pt' => 'Aluguel de equipamento',
+                'price' => 8, 'unit' => Extra::UNIT_ITEM, 'requires_transfer_details' => false, 'order' => 4,
+                'requires_note' => true,
+                'note_label_es' => 'Talla de cada par (ej.: 40 y 42)',
+                'note_label_en' => 'Size of each pair (e.g. 40 and 42)',
+                'note_label_pt' => 'Tamanho de cada par (ex.: 40 e 42)',
+            ],
+            [
+                'name_es' => 'Bastón de trekking', 'name_en' => 'Trekking pole', 'name_pt' => 'Bastão de trekking',
+                'description_es' => 'Bastón de montaña en alquiler. Elige cuántos necesitas.',
+                'description_en' => 'Mountain pole for rent. Choose how many you need.',
+                'description_pt' => 'Bastão de montanha para alugar. Escolha quantos precisa.',
+                'tag_es' => 'Alquiler de equipo', 'tag_en' => 'Gear rental', 'tag_pt' => 'Aluguel de equipamento',
+                'price' => 5, 'unit' => Extra::UNIT_ITEM, 'requires_transfer_details' => false, 'order' => 5,
+                'requires_note' => false,
+            ],
         ];
 
         $tourIds = Tour::query()->where('is_published', true)->pluck('id')->all();
