@@ -78,7 +78,11 @@ return [
         'direction' => 'Trayecto',
         'date' => 'Fecha del traslado',
         'time' => 'Hora de Lima',
-        'incomplete' => 'Completa la fecha y la hora del traslado.',
+        'incomplete' => 'Completa los datos pedidos de cada extra marcado.',
+        'qty' => 'Cantidad',
+        'qty_less' => 'Quitar una unidad',
+        'qty_more' => 'Añadir una unidad',
+        'note_ph' => 'Máx. 120 caracteres',
     ],
     'itinerary' => [
         'sub' => 'Estas son las paradas habituales del tour. El orden puede ajustarse por tráfico y operación.',

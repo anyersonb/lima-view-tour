@@ -165,7 +165,7 @@
                             @if (! empty($c['extras']))
                                 <ul class="cf-tour-extras" aria-label="{{ __('extras.title') }}">
                                     @foreach ($c['extras'] as $x)
-                                        <li class="cf-tour-extras__item"><span>+ {{ $x['name'] }} <small>({{ $x['quantity'] }} × {{ $usd($x['unit_price']) }} {{ __('extras.unit.'.$x['unit']) }})</small>@if (! empty($x['details']))<small> · {{ __('extras.direction.'.($x['details']['direction'] ?? 'hotel_airport')) }} · {{ $x['details']['date'] ?? '' }} {{ $x['details']['time'] ?? '' }}</small>@endif</span> <b>{{ $usd($x['total']) }}</b></li>
+                                        <li class="cf-tour-extras__item"><span>+ {{ $x['name'] }} <small>({{ $x['quantity'] }} × {{ $usd($x['unit_price']) }} {{ __('extras.unit.'.$x['unit']) }})</small>@if (! empty($x['details']['direction']))<small> · {{ __('extras.direction.'.$x['details']['direction']) }} · {{ $x['details']['date'] ?? '' }} {{ $x['details']['time'] ?? '' }}</small>@endif@if (! empty($x['details']['note']))<small> · @if (! empty($x['details']['note_label'])){{ $x['details']['note_label'] }}: @endif{{ $x['details']['note'] }}</small>@endif</span> <b>{{ $usd($x['total']) }}</b></li>
                                     @endforeach
                                 </ul>
                             @endif

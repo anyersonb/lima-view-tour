@@ -96,6 +96,10 @@ final class TourFichaData
             'unit' => $e->unit,
             'unit_label' => __('extras.unit.'.$e->unit, [], $locale),
             'requires_transfer' => (bool) $e->requires_transfer_details,
+            'per_item' => $e->unit === Extra::UNIT_ITEM,
+            'requires_note' => (bool) $e->requires_note,
+            'note_label' => $e->requires_note ? $e->localized('note_label', $locale) : null,
+            'note_max' => Extra::NOTE_MAX,
             'directions' => $e->requires_transfer_details
                 ? array_map(fn (string $d) => ['value' => $d, 'label' => __('extras.direction.'.$d, [], $locale)], Extra::DIRECTIONS)
                 : [],

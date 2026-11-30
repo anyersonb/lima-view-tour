@@ -78,7 +78,11 @@ return [
         'direction' => 'Trajeto',
         'date' => 'Data do traslado',
         'time' => 'Hora de Lima',
-        'incomplete' => 'Preencha a data e a hora do traslado.',
+        'incomplete' => 'Preencha os dados pedidos de cada extra marcado.',
+        'qty' => 'Quantidade',
+        'qty_less' => 'Remover uma unidade',
+        'qty_more' => 'Adicionar uma unidade',
+        'note_ph' => 'Máx. 120 caracteres',
     ],
     'itinerary' => [
         'sub' => 'Estas são as paradas habituais do passeio. A ordem pode mudar por trânsito e operação.',

@@ -94,6 +94,10 @@ class Booking extends Model
                     isset($d['direction']) ? __('extras.direction.'.$d['direction'], [], $locale) : null,
                     $d['date'] ?? null,
                     $d['time'] ?? null,
+                    // Dato libre que pidió el extra (p. ej. talla): "pregunta: respuesta".
+                    isset($d['note']) && is_string($d['note']) && $d['note'] !== ''
+                        ? (! empty($d['note_label']) && is_string($d['note_label']) ? $d['note_label'].': ' : '').$d['note']
+                        : null,
                 ]);
                 $detail = $parts ? implode(' · ', $parts) : null;
             }

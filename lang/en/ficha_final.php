@@ -78,7 +78,11 @@ return [
         'direction' => 'Route',
         'date' => 'Transfer date',
         'time' => 'Lima time',
-        'incomplete' => 'Please complete the transfer date and time.',
+        'incomplete' => 'Please complete the details requested for each selected extra.',
+        'qty' => 'Quantity',
+        'qty_less' => 'Remove one',
+        'qty_more' => 'Add one',
+        'note_ph' => 'Max. 120 characters',
     ],
     'itinerary' => [
         'sub' => 'These are the usual stops of the tour. The order may change because of traffic and operations.',

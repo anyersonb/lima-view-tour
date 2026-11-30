@@ -335,7 +335,7 @@
 
 @push('head')
 {{-- Ficha final (28-nov-2026): CSS plano propio, todo bajo .fx (no depende del build de Vite). Subir ?v= en cada cambio. --}}
-<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261129b">
+<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261130a">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
 @endpush
 
@@ -365,7 +365,7 @@
             price: window.LVT_PRICE || 0,
             maxPax: 15,
             catalog: window.LVT_EXTRAS || [],
-            extras: {}, // id -> { selected, direction, date, time }
+            extras: {}, // id -> { selected, direction, date, time, qty, note }
             pax() { return (parseInt(this.adults, 10) || 0) + (parseInt(this.children, 10) || 0); },
             slotList() {
                 var c = this.cfg;
@@ -382,8 +382,15 @@
             sameDayNow() { return !!this.cfg.same_day && !!this.date && this.date === this.cfg.today; },
             noSlotsToday() { return this.slotsAll().length > 1 && !!this.date && this.slotList().length === 0; },
             // Total en vivo: SOLO ayuda visual. El precio real lo recalcula el servidor (ExtraPricing).
-            extraCost(e) {
+            // Cantidad de un extra por unidad: entera, de 1 hasta adultos + niños (el servidor la valida igual).
+            extraQty(e, x) {
+                x = x || this.extras[e.id] || {};
+                var q = parseInt(x.qty, 10) || 1;
+                return Math.max(1, Math.min(q, Math.max(1, this.pax())));
+            },
+            extraCost(e, x) {
                 var p = Number(e.price) || 0;
+                if (e.unit === 'per_item') return p * this.extraQty(e, x);
                 if (e.unit === 'per_vehicle') return p;
                 if (e.unit === 'per_adult') return p * (parseInt(this.adults, 10) || 0);
                 return p * this.pax();
@@ -408,7 +415,9 @@
                         selected: false,
                         direction: (e.directions && e.directions[0]) ? e.directions[0].value : '',
                         date: st.date || '',
-                        time: ''
+                        time: '',
+                        qty: 1,
+                        note: ''
                     };
                 });
                 return d;
@@ -419,15 +428,21 @@
                 this.$refs.dlg.showModal();
             },
             closeDlg() { this.$refs.dlg.close(); },
+            qtyStep(e, delta) {
+                var st = Alpine.store('booking'), x = this.draft[e.id];
+                x.qty = Math.max(1, Math.min(st.extraQty(e, x) + delta, Math.max(1, st.pax())));
+            },
             draftTotal() {
                 var st = Alpine.store('booking'), d = this.draft;
-                return st.catalog.reduce(function (a, e) { return a + ((d[e.id] && d[e.id].selected) ? st.extraCost(e) : 0); }, 0);
+                return st.catalog.reduce(function (a, e) { return a + ((d[e.id] && d[e.id].selected) ? st.extraCost(e, d[e.id]) : 0); }, 0);
             },
             save() {
                 var st = Alpine.store('booking'), d = this.draft, ok = true;
                 st.catalog.forEach(function (e) {
                     var x = d[e.id];
                     if (x && x.selected && e.requires_transfer && (!x.date || !x.time || !x.direction)) ok = false;
+                    if (x && x.selected && e.requires_note && !String(x.note || '').trim()) ok = false;
+                    if (x && x.selected && e.per_item) x.qty = st.extraQty(e, x);
                 });
                 if (!ok) { this.err = @json(__('ficha_final.extras.incomplete')); return; }
                 var next = {};
@@ -815,7 +830,7 @@
                 },
                 extraDetail: function (x) {
                     var d = x.details || {};
-                    return [d.direction_label, d.date, d.time].filter(Boolean).join(' · ');
+                    return [d.direction_label, d.date, d.time, d.note ? ((d.note_label ? d.note_label + ': ' : '') + d.note) : ''].filter(Boolean).join(' · ');
                 },
                 show: function (cart) {
                     if (cart) this.cart = cart;
@@ -1261,6 +1276,22 @@
                                     </div>
                                 </div>
                                 @endif
+                                @if (! empty($ex['per_item']) || ! empty($ex['requires_note']))
+                                <div class="extras-card" id="detail-{{ $ex['id'] }}" x-show="draft[{{ $ex['id'] }}] && draft[{{ $ex['id'] }}].selected" x-cloak>
+                                    @if (! empty($ex['per_item']))
+                                    <span class="extras-card__label" id="qty-label-{{ $ex['id'] }}">{{ __('ficha_final.extras.qty') }}</span>
+                                    <div class="qty" role="group" aria-labelledby="qty-label-{{ $ex['id'] }}">
+                                        <button type="button" @click="qtyStep(@js($ex), -1)" :disabled="$store.booking.extraQty(@js($ex), draft[{{ $ex['id'] }}]) <= 1" aria-label="{{ __('ficha_final.extras.qty_less') }}">−</button>
+                                        <output aria-live="polite" x-text="$store.booking.extraQty(@js($ex), draft[{{ $ex['id'] }}])">1</output>
+                                        <button type="button" @click="qtyStep(@js($ex), 1)" :disabled="$store.booking.extraQty(@js($ex), draft[{{ $ex['id'] }}]) >= Math.max(1, $store.booking.pax())" aria-label="{{ __('ficha_final.extras.qty_more') }}">+</button>
+                                    </div>
+                                    @endif
+                                    @if (! empty($ex['requires_note']))
+                                    <label for="note-{{ $ex['id'] }}">{{ $ex['note_label'] ?: $ex['name'] }}</label>
+                                    <input id="note-{{ $ex['id'] }}" type="text" maxlength="{{ $ex['note_max'] }}" autocomplete="off" placeholder="{{ __('ficha_final.extras.note_ph') }}" required x-model="draft[{{ $ex['id'] }}].note">
+                                    @endif
+                                </div>
+                                @endif
                                 @endforeach
                             </div>
                             <p class="fi-error" role="alert" x-show="err" x-text="err" x-cloak></p>
@@ -1638,6 +1669,12 @@
     <template x-for="e in $store.booking.selectedExtras()" :key="e.id">
         <span>
             <input type="hidden" :name="'extras[' + e.id + '][selected]'" value="1">
+            <template x-if="e.per_item">
+                <input type="hidden" :name="'extras[' + e.id + '][qty]'" :value="$store.booking.extraQty(e)">
+            </template>
+            <template x-if="e.requires_note">
+                <input type="hidden" :name="'extras[' + e.id + '][note]'" :value="$store.booking.extras[e.id].note">
+            </template>
             <template x-if="e.requires_transfer">
                 <span>
                     <input type="hidden" :name="'extras[' + e.id + '][direction]'" :value="$store.booking.extras[e.id].direction">
