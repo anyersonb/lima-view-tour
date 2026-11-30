@@ -335,7 +335,7 @@
 
 @push('head')
 {{-- Ficha final (28-nov-2026): CSS plano propio, todo bajo .fx (no depende del build de Vite). Subir ?v= en cada cambio. --}}
-<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261129a">
+<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261129b">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
 @endpush
 

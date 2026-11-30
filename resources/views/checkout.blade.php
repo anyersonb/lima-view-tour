@@ -90,7 +90,7 @@
 @section('body_class', 'lvt-page-checkout lvt-page-checkout-final')
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261129c">
+<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261129d">
 @endpush
 
 @section('content')
@@ -169,7 +169,7 @@
                                     @endforeach
                                 </ul>
                             @endif
-                            <button class="cf-tour-extra" data-cf-details="{{ $c['row_id'] }}" type="button">{{ __('checkout_ui.cf_details') }} <span aria-hidden="true">⌄</span></button>
+                            <button class="cf-tour-extra" data-cf-details="{{ $c['row_id'] }}" type="button"><span class="cf-tx">{{ __('checkout_ui.cf_details') }}</span><svg class="cf-chev" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button>
                         </div>
                         <div class="cf-price-side">
                             @if ($c['save'] > 0)
@@ -184,7 +184,7 @@
                 @endforeach
             </div>
             <div class="cf-total-card">
-                <div class="cf-total-left"><div class="cf-total-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="14" width="22" height="12" rx="2" fill="#f3e2bf"/><rect x="7" y="10.5" width="20" height="11" rx="2" fill="#f7ead0"/><rect x="9" y="7" width="20" height="11" rx="2" fill="#fffaf0"/><circle cx="19" cy="12.5" r="2.6"/><path d="M12 10v5m14-5v5"/><path d="M4 4.5v3m-1.5-1.5h3M29 23v2.6M27.7 24.3h2.6" stroke-width="1.4"/></svg></div><div><strong>{{ __('checkout_ui.cf_total_title') }}</strong><small>{{ $totalMeta }}</small></div></div>
+                <div class="cf-total-left"><div class="cf-total-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="14" width="22" height="12" rx="2" fill="#f3e2bf"/><rect x="7" y="10.5" width="20" height="11" rx="2" fill="#f7ead0"/><rect x="9" y="7" width="20" height="11" rx="2" fill="#fffaf0"/><circle cx="19" cy="12.5" r="2.6"/><path d="M12 10v5m14-5v5"/><path d="M4 4.5v3m-1.5-1.5h3M29 23v2.6M27.7 24.3h2.6" stroke-width="1.4"/></svg></div><div><strong>{{ __('checkout_ui.cf_total_title') }}</strong><small>@foreach (explode(' · ', $totalMeta) as $k => $part)@if ($k) · @endif<span class="cf-nw">{{ $part }}</span>@endforeach</small></div></div>
                 <div class="cf-total-right">
                     <div class="cf-total-save">{{ $totalSave > 0 ? '◆ ' . __('checkout_ui.cf_total_save', ['amount' => $fmtShort($totalSave), 'pct' => $totalPct]) : __('checkout_ui.cf_no_discount') }}</div>
                     <strong class="cf-total-number">{{ $usd($total) }}</strong>

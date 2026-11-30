@@ -636,8 +636,8 @@
 #cf-sheet-body .cf-info-list + .cf-solid-btn { width:100%;margin-top:4px; }
 /* 29-nov loop ojo 1 */
 .cf-page .cf-tour-extra span[aria-hidden] { display:inline-block;text-decoration:none;transform:translateY(-1px); }
-.cf-page .cf-total-left small { white-space:nowrap; }
-@media (max-width:365px) { .cf-page .cf-total-left small { font-size:10.5px; } }
+.cf-page .cf-total-left small { white-space:normal; }
+.cf-page .cf-total-left .cf-nw { white-space:nowrap; }
 .cf-page .cf-checkout #cf-pago { border:0;border-radius:0;padding:0;background:transparent;margin-top:18px; }
 .cf-sheet .cf-x:focus { outline:none; }
 .cf-sheet .cf-x:focus-visible { outline:2px solid #285842;outline-offset:2px;box-shadow:none; }
@@ -654,3 +654,7 @@
   .cf-page .cf-tour-body>.cf-tour-extra { font-size:14px; }
   .cf-page .cf-remove-tour { font-size:14px; }
 }
+/* 29-nov loop ojo 2: chevron SVG sin subrayado, subrayado solo en el texto */
+.cf-page .cf-tour-extra { text-decoration:none;gap:4px; }
+.cf-page .cf-tour-extra .cf-tx { text-decoration:underline;text-decoration-color:#b79465;text-underline-offset:3px; }
+.cf-page .cf-tour-extra .cf-chev { flex:none;margin-top:1px; }

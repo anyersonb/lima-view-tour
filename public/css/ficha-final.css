@@ -414,7 +414,7 @@
 .fx .book #openExtras{background:#f8f4eb;border-color:#e6ded1}
 .fx .book .payment-summary{align-items:center;background:#f2ece0;color:#2d4e40;border-color:#e6ded1}
 .fx .book .payment-summary strong{font-size:16px;color:#173c2e}
-.fx .book .main-cta{background:#244e3f}
+.fx .book .main-cta{background:#153f32}
 .fx .book .cancel-note{display:grid;gap:3px;padding:3px 0 0;margin-top:11px;background:transparent;border-radius:0}
 /* Cápsula de reseña bajo la galería */
 .fx .gallery-info .rating-strip{padding-inline:12px;max-width:100%;border-radius:999px;background:#fffdfa;box-shadow:inset 0 0 0 1px #e5dccc}
@@ -530,7 +530,7 @@
 .fx .fi-rform__stars{display:flex;gap:2px}
 .fx .fi-rform__stars button{border:0;background:none;font-size:30px;line-height:1;min-width:44px;min-height:44px;color:#c8cfca;cursor:pointer}
 .fx .fi-rform__stars button.is-on{color:#c28a1c}
-.fx .fi-rform__submit{background:#244e3f;color:#fff;border:0;border-radius:13px;min-height:48px;font-weight:800;font-size:14px;cursor:pointer;font-family:inherit}
+.fx .fi-rform__submit{background:#153f32;color:#fff;border:0;border-radius:13px;min-height:48px;font-weight:800;font-size:14px;cursor:pointer;font-family:inherit}
 .fx .fi-rform__flash{border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600;margin:0 0 12px}
 .fx .fi-rform__flash--ok{background:#ecfdf3;color:#166534;border:1px solid #bbf7d0}
 .fx .fi-rform__flash--err{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}
