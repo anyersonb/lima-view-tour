@@ -52,7 +52,7 @@ class BookingResource extends Resource
     public static function paymentStatusOptions(): array
     {
         return [
-            'pending' => 'Por pagar',
+            'pending' => 'Sin pagar',
             'partial' => 'Adelanto pagado (falta el saldo)',
             'paid' => 'Pagado',
             'refunded' => 'Reembolsado',
@@ -73,10 +73,45 @@ class BookingResource extends Resource
         ];
     }
 
+    /** Línea de tiempo legible (todo valor va escapado con e()). */
+    public static function timelineHtml(Booking $b): \Illuminate\Support\HtmlString
+    {
+        $tz = \App\Support\BookingCalendar::timezone();
+        $fmt = fn ($d): string => $d->copy()->timezone($tz)->format('d/m/Y H:i');
+        $steps = [];
+        $steps[] = ['Reservó el', $b->created_at ? $fmt($b->created_at) : '—', false];
+        $paidAt = Booking::hasPaidAtColumn() ? $b->paid_at : null;
+        $paidLabel = $b->payment_status === 'partial' ? 'Pagó el adelanto el' : 'Pagó el';
+        $steps[] = $paidAt ? [$paidLabel, $fmt($paidAt), false] : ['Pagó el', 'Sin pago aún', true];
+        if ($b->balance_paid_at) {
+            $steps[] = ['Saldo pagado el', $fmt($b->balance_paid_at), false];
+        }
+        $steps[] = ['Fecha del tour', $b->travel_date ? $b->travel_date->format('d/m/Y') : '—', false];
+
+        $html = '<ol style="display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;margin:0;padding:0;list-style:none">';
+        foreach ($steps as $i => [$label, $value, $warn]) {
+            $color = $warn ? 'color:#b45309;' : '';
+            $html .= '<li><div style="font-size:.75rem;opacity:.7">'.($i + 1).'. '.e($label).'</div>'
+                .'<div style="font-weight:600;'.$color.'">'.e($value).'</div></li>';
+        }
+
+        return new \Illuminate\Support\HtmlString($html.'</ol>');
+    }
+
     public static function form(Form $form): Form
     {
         return $form
             ->schema([
+                // ── Cronología (solo al editar) ─────────────────────────────
+                Forms\Components\Section::make('Cronología de la reserva')
+                    ->description('Cuándo reservó, cuándo pagó y cuándo es el tour. Son fechas distintas.')
+                    ->visibleOn('edit')
+                    ->schema([
+                        Forms\Components\Placeholder::make('timeline')
+                            ->hiddenLabel()
+                            ->content(fn (?Booking $record) => $record ? self::timelineHtml($record) : ''),
+                    ]),
+
                 // ── Tour ────────────────────────────────────────────────────
                 Forms\Components\Section::make('Tour')
                     ->columns(2)
@@ -419,18 +454,57 @@ class BookingResource extends Resource
                     ->badge()
                     ->color('gray')
                     ->searchable(),
-                Tables\Columns\TextColumn::make('tour_title_snapshot')
-                    ->label('Tour')
-                    ->description(fn ($record) => $record->tour_id ? null : 'Personalizado')
-                    ->searchable(),
                 Tables\Columns\TextColumn::make('customer_name')
                     ->label('Cliente')
                     ->searchable(),
                 Tables\Columns\TextColumn::make('customer_email')
                     ->label('Correo')
-                    ->searchable(),
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('customer_phone')
                     ->label('Teléfono')
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
+                // Cuándo se hizo la reserva (hora de Lima). No es la fecha del tour.
+                Tables\Columns\TextColumn::make('created_at')
+                    ->label('Reservó el')
+                    ->dateTime('d/m/Y H:i', \App\Support\BookingCalendar::timezone())
+                    ->description(fn (Booking $record): ?string => $record->created_at?->copy()->locale('es')->diffForHumans())
+                    ->sortable(),
+                // Cuándo entró el primer dinero (adelanto o pago total). Vacío = todavía no pagó.
+                ...(Booking::hasPaidAtColumn() ? [
+                    Tables\Columns\TextColumn::make('paid_at')
+                        ->label('Pagó el')
+                        ->state(fn (Booking $record): string => $record->paid_at
+                            ? $record->paid_at->copy()->timezone(\App\Support\BookingCalendar::timezone())->format('d/m/Y H:i')
+                            : 'Sin pago aún')
+                        ->color(fn (Booking $record): ?string => $record->paid_at ? null : 'warning')
+                        ->weight(fn (Booking $record) => $record->paid_at ? null : \Filament\Support\Enums\FontWeight::Medium)
+                        ->description(fn (Booking $record): ?string => $record->balance_paid_at
+                            ? 'Saldo: '.$record->balance_paid_at->copy()->timezone(\App\Support\BookingCalendar::timezone())->format('d/m H:i')
+                            : null)
+                        ->sortable(),
+                ] : []),
+                Tables\Columns\TextColumn::make('payment_status')
+                    ->label('Estado de pago')
+                    ->badge()
+                    ->formatStateUsing(fn (string $state) => match ($state) {
+                        'partial' => 'Adelanto pagado',
+                        'failed' => 'Fallido',
+                        default => self::paymentStatusOptions()[$state] ?? $state,
+                    })
+                    ->color(fn (string $state) => match ($state) {
+                        'paid' => 'success',
+                        'partial' => 'info',
+                        'refunded' => 'gray',
+                        'failed' => 'danger',
+                        default => 'warning',
+                    }),
+                Tables\Columns\TextColumn::make('tour_title_snapshot')
+                    ->label('Tour')
+                    ->limit(34)
+                    ->tooltip(fn ($record): string => (string) $record->tour_title_snapshot)
+                    ->description(fn ($record) => $record->tour_id ? null : 'Personalizado')
                     ->searchable(),
                 Tables\Columns\TextColumn::make('travel_date')
                     ->label('Fecha del tour')
@@ -439,6 +513,7 @@ class BookingResource extends Resource
                 // Horario elegido por el cliente (o el del tour si no eligió).
                 Tables\Columns\TextColumn::make('departure_slot')
                     ->label('Horario')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->state(fn (\App\Models\Booking $record): string => $record->departureTimeLabel('es'))
                     ->sortable(),
                 // Reserva hecha el mismo día de la salida: el operador debe confirmarla hoy.
@@ -449,10 +524,12 @@ class BookingResource extends Resource
                     ->color('danger'),
                 Tables\Columns\TextColumn::make('adults')
                     ->label('Adultos')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->numeric()
                     ->sortable(),
                 Tables\Columns\TextColumn::make('children')
                     ->label('Niños')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->numeric()
                     ->sortable(),
                 Tables\Columns\TextColumn::make('unit_price')
@@ -500,20 +577,6 @@ class BookingResource extends Resource
                         'Por confirmar' => 'warning',
                         default => 'info',
                     }),
-                Tables\Columns\TextColumn::make('payment_status')
-                    ->label('Pago')
-                    ->badge()
-                    ->formatStateUsing(fn (string $state) => match ($state) {
-                        'partial' => 'Adelanto pagado',
-                        'failed' => 'Fallido',
-                        default => self::paymentStatusOptions()[$state] ?? $state,
-                    })
-                    ->color(fn (string $state) => match ($state) {
-                        'paid' => 'success',
-                        'partial' => 'info',
-                        'refunded' => 'gray',
-                        default => 'warning',
-                    }),
                 ...(\App\Services\BookingCreationService::hasPlanColumns() ? [
                     Tables\Columns\TextColumn::make('amount_paid')
                         ->label('Pagado')
@@ -551,6 +614,7 @@ class BookingResource extends Resource
                 ] : []),
                 Tables\Columns\TextColumn::make('locale')
                     ->label('Idioma del cliente')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->formatStateUsing(fn (?string $state): string => ['es' => 'Español', 'en' => 'English', 'pt' => 'Português'][$state] ?? (string) $state)
                     ->searchable(),
                 ...(\App\Support\TourLanguage::hasColumn() ? [
@@ -558,17 +622,12 @@ class BookingResource extends Resource
                         ->label('Idioma del tour')
                         ->formatStateUsing(fn (?string $state): ?string => \App\Support\TourLanguage::label($state))
                         ->placeholder('—')
-                        ->toggleable(),
+                        ->toggleable(isToggledHiddenByDefault: true),
                 ] : []),
                 Tables\Columns\TextColumn::make('payment_reminder_sent_at')
                     ->label('Recordatorio enviado')
                     ->dateTime('d/m/Y H:i', \App\Support\BookingCalendar::timezone())
                     ->placeholder('—')
-                    ->sortable()
-                    ->toggleable(isToggledHiddenByDefault: true),
-                Tables\Columns\TextColumn::make('created_at')
-                    ->label('Creada el')
-                    ->dateTime('d/m/Y H:i')
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('updated_at')
@@ -584,7 +643,7 @@ class BookingResource extends Resource
                     ->options([
                         'paid' => 'Pagado',
                         'partial' => 'Adelanto pagado (falta saldo)',
-                        'pending' => 'Por pagar',
+                        'pending' => 'Sin pagar',
                         'failed' => 'Fallido',
                         'refunded' => 'Reembolsado',
                     ])
@@ -639,6 +698,38 @@ class BookingResource extends Resource
 
                         return $indicators;
                     }),
+
+                // Cuándo pagó (primer dinero recibido), hora de Lima.
+                ...(Booking::hasPaidAtColumn() ? [
+                    Tables\Filters\Filter::make('paid_date_range')
+                        ->label('Pagado entre fechas')
+                        ->form([
+                            Forms\Components\DatePicker::make('paid_from')->label('Pagó desde')->native(false),
+                            Forms\Components\DatePicker::make('paid_until')->label('Pagó hasta')->native(false),
+                        ])
+                        ->query(fn (Builder $query, array $data): Builder => $query->paidBetween(
+                            $data['paid_from'] ?? null,
+                            $data['paid_until'] ?? null,
+                        ))
+                        ->indicateUsing(function (array $data): array {
+                            $indicators = [];
+                            if ($data['paid_from'] ?? null) {
+                                $indicators[] = 'Pagó desde '.\Carbon\Carbon::parse($data['paid_from'])->format('d/m/Y');
+                            }
+                            if ($data['paid_until'] ?? null) {
+                                $indicators[] = 'Pagó hasta '.\Carbon\Carbon::parse($data['paid_until'])->format('d/m/Y');
+                            }
+
+                            return $indicators;
+                        }),
+                ] : []),
+                Tables\Filters\Filter::make('unpaid')
+                    ->label('Sin pagar (todavía no entró dinero)')
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => $query->where('payment_status', 'pending'))
+                    ->indicateUsing(fn (array $data): array => ($data['isActive'] ?? false)
+                        ? ['Solo reservas sin pagar']
+                        : []),
 
                 // ── Tour / categoría ─────────────────────────────────────────
                 // Las reservas de "tour personalizado" (tour_id null) no tienen
@@ -767,6 +858,7 @@ class BookingResource extends Resource
                         return $indicators;
                     }),
             ])
+            ->defaultSort('created_at', 'desc')
             ->actions([
                 Tables\Actions\Action::make('resendConfirmation')
                     ->label('Reenviar correo')

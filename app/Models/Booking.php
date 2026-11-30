@@ -33,6 +33,7 @@ class Booking extends Model
         'balance_due' => 'decimal:2',
         'balance_due_at' => 'datetime',
         'balance_paid_at' => 'datetime',
+        'paid_at' => 'datetime',
         'balance_reminder_sent_at' => 'datetime',
         // Seguimiento de la compra (27-nov-2026)
         'operator_confirmed_at' => 'datetime',
@@ -116,6 +117,18 @@ class Booking extends Model
 
     protected static function booted(): void
     {
+        // paid_at = primer dinero recibido. UN solo lugar: cualquier camino Eloquent
+        // (checkout, webhooks, saldo, admin) que deje la reserva en paid/partial lo fija
+        // si está vacío. Nunca lo sobrescribe ni lo borra (un reembolso no lo limpia).
+        static::saving(function (self $b) {
+            if (! static::hasPaidAtColumn()) {
+                return;
+            }
+            if ($b->paid_at === null && in_array($b->payment_status, ['paid', 'partial'], true)) {
+                $b->paid_at = now();
+            }
+        });
+
         static::creating(function (self $b) {
             if (empty($b->reference)) {
                 $b->reference = 'LVT-'.strtoupper(Str::random(8));
@@ -127,6 +140,14 @@ class Booking extends Model
                 $b->tracking_token = BookingTracking::newToken();
             }
         });
+    }
+
+    /** Seguro mientras la migración de bookings.paid_at no haya corrido (deploy en 2 pasos). */
+    public static function hasPaidAtColumn(): bool
+    {
+        static $has = null;
+
+        return $has ??= \Illuminate\Support\Facades\Schema::hasColumn('bookings', 'paid_at');
     }
 
     public function tour(): BelongsTo
@@ -288,6 +309,19 @@ class Booking extends Model
         return $query
             ->when($from, fn (Builder $q, string $date) => $q->whereDate('created_at', '>=', $date))
             ->when($to, fn (Builder $q, string $date) => $q->whereDate('created_at', '<=', $date));
+    }
+
+    /**
+     * Reservas cuyo primer pago cae entre dos fechas (días de Lima, inclusive).
+     * paid_at se guarda en UTC: los límites del día se convierten desde la zona de Lima.
+     */
+    public function scopePaidBetween(Builder $query, ?string $from, ?string $to): Builder
+    {
+        $tz = BookingCalendar::timezone();
+
+        return $query
+            ->when($from, fn (Builder $q, string $d) => $q->where('paid_at', '>=', Carbon::parse($d, $tz)->startOfDay()->utc()))
+            ->when($to, fn (Builder $q, string $d) => $q->where('paid_at', '<=', Carbon::parse($d, $tz)->endOfDay()->utc()));
     }
 
     /**
