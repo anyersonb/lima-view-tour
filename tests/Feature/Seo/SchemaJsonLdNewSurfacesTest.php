@@ -93,6 +93,8 @@ class SchemaJsonLdNewSurfacesTest extends TestCase
 
         $types = collect($blocks)->flatMap(fn ($b) => (array) ($b['@type'] ?? []))->all();
         $this->assertNotContains('WebSite', $types, 'Reapareció el WebSite automático: debería estar apagado (Lote B).');
+        // El FAQPage de la home se genera siempre de las FAQ visibles (no es automático del CMS): se excluye del conteo.
+        $blocks = array_values(array_filter($blocks, fn ($b) => ($b['@type'] ?? null) !== 'FAQPage'));
         $this->assertCount(1, $blocks, 'Con el manual relleno solo debe emitirse ESE bloque, ninguno automático de más.');
     }
 

@@ -425,6 +425,11 @@ class HomeFinalSections
                 return $v !== '' ? $v : null;
             };
 
+            // Ruta guardada de la imagen: la del admin (salvo HEIC) o, si no hay, la portada del 1er tour de la región.
+            $storedImage = preg_match('/\.(heic|heif)$/i', (string) $r->hero_image) ? null : ($r->hero_image ?: null);
+            $storedImage ??= $r->tours->pluck('cover_image')->filter()->first();
+            $storedImage = $storedImage ? (string) $storedImage : null;
+
             return [
                 'slug' => (string) $r->slug,
                 'name' => (string) ($r->{"name_{$locale}"} ?: $r->name_es),
@@ -432,6 +437,8 @@ class HomeFinalSections
                 'description' => $text('description'),
                 'image' => (preg_match('/\.(heic|heif)$/i', (string) $r->hero_image) ? null : ImagePath::url($r->hero_image))
                     ?? $r->tours->map(fn (Tour $t) => ImagePath::url($t->cover_image))->filter()->first(), // HEIC/sin foto → portada real del 1er tour de la región
+                // Variantes WebP 480/960(/1440) que EXISTAN en disco (la tarjeta grande admite 1440); null = <img> sin srcset (original).
+                'image_srcset' => ImageVariants::srcset($storedImage, $i === 0 ? null : [480, 960]),
                 'image_alt' => $r->image_alt,
                 'url' => route('tours.category', ['locale' => $locale, 'categoria' => $r->slug]),
                 'tours_count' => $r->tours->count(),
@@ -583,7 +590,7 @@ class HomeFinalSections
 
         $models = new EloquentCollection($items->filter(fn ($i) => $i instanceof Testimonial)->all());
         $models->loadMissing('tour.region');
-        $regions = Region::active()->get()->keyBy('id');
+        $regions = HomeSections::activeRegionsById();
 
         $cards = $items->map(function ($r) use ($locale, $regions): array {
             $isModel = $r instanceof Testimonial;

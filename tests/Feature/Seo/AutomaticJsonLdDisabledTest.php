@@ -36,6 +36,12 @@ class AutomaticJsonLdDisabledTest extends TestCase
         return $m[1];
     }
 
+    /** El FAQPage de la home se genera siempre desde las FAQ visibles (no es JSON-LD del CMS): se excluye de estos conteos. */
+    private function sinFaqGenerado(string $html): string
+    {
+        return preg_replace('#<script[^>]*type="application/ld\+json"[^>]*>(?:(?!</script>).)*"@type":"FAQPage"(?:(?!</script>).)*</script>#si', '', $html);
+    }
+
     private function assertsZeroJsonLd(string $html, string $context): void
     {
         $blocks = $this->jsonLdBlocks($html);
@@ -52,7 +58,7 @@ class AutomaticJsonLdDisabledTest extends TestCase
 
     public function test_home_emits_no_jsonld_when_every_field_is_empty(): void
     {
-        $html = $this->get('/es')->assertOk()->getContent();
+        $html = $this->sinFaqGenerado($this->get('/es')->assertOk()->getContent());
 
         $this->assertsZeroJsonLd($html, 'la home');
     }
@@ -64,7 +70,7 @@ class AutomaticJsonLdDisabledTest extends TestCase
             json_encode(['@context' => 'https://schema.org', '@type' => 'WebPage', 'name' => 'MARCA-HOME'])
         );
 
-        $html = $this->get('/es')->assertOk()->getContent();
+        $html = $this->sinFaqGenerado($this->get('/es')->assertOk()->getContent());
         $blocks = $this->jsonLdBlocks($html);
 
         $this->assertCount(1, $blocks);

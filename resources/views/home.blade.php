@@ -16,10 +16,13 @@
     // Configuración → SEO → Metas por página → Home → Datos estructurados.
     // Vacío = no imprime nada extra (el WebSite automático de arriba sigue).
     $homeCustomSchema = \App\Support\PageSeo::schemaJsonLd('home');
+    // El FAQPage de la home se genera desde las FAQ visibles (más abajo): se descarta cualquier nodo FAQPage del JSON-LD manual
+    // (propio y global del layout) para que la página nunca tenga dos. Solo la home; el resto de páginas no se toca.
+    $stripFaqSchema = true;
 @endphp
 @if ($homeCustomSchema)
 @push('schema')
-<x-schema-raw :json="$homeCustomSchema" />
+<x-schema-raw :json="$homeCustomSchema" :strip-types="['FAQPage']" />
 @endpush
 @endif
 
@@ -311,7 +314,9 @@
     if ($heroCustom) {
         try { $heroCustomSet = \App\Support\ImageVariants::srcset($heroImgSetting, null, 'media'); } catch (\Throwable $e) { $heroCustomSet = null; }
     }
-    $heroSizes = '(min-width:1024px) 520px, 60vw';
+    // Caja real del hero en escritorio ≈ 500×691. Con 480px el navegador elige la variante w480 (DPR1) o w960 (DPR2+) en vez de bajar siempre 960.
+    // El mismo $heroSizes alimenta el <link rel="preload"> y el <img>: deben coincidir.
+    $heroSizes = '(min-width:1024px) 480px, 60vw';
 
     // Chips rápidos: $homeChips (contrato FINAL HOME §2): cada chip filtra /tours con un solo parámetro. Sin chips = no se pinta la fila.
     $fhQuick = [];
@@ -364,7 +369,7 @@
 <section class="fh-hero" aria-labelledby="hero-title">
     <div class="fh-hero__bg">
         <img src="{{ $heroImgUrl }}" @if ($heroCustomSet) srcset="{{ $heroCustomSet }}" sizes="{{ $heroSizes }}" @endif alt="{{ $heroAlt }}"
-             width="436" height="604" loading="eager" fetchpriority="high" decoding="async">
+             width="500" height="691" loading="eager" fetchpriority="high" decoding="async">
     </div>
     <div class="fh-hero__in">
         <div class="fh-hero__copy">
@@ -537,6 +542,9 @@
     $fhDest = array_slice($fhDest, 0, 3);
 @endphp
 @if (count($fhDest))
+@pushOnce('head', 'home-seo-css')
+    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261130b">
+@endPushOnce
 <section class="fh-sec fh-dest-sec" id="destinos" aria-labelledby="destinos-title">
     <div class="fh-wrap">
         <div class="fh-dest__head">
@@ -547,7 +555,7 @@
             @foreach ($fhDest as $di => $d)
                 <article class="fh-dcard{{ $di === 0 ? ' fh-dcard--big' : '' }}{{ empty($d['image']) ? ' fh-dcard--noimg' : '' }}" data-dest="{{ $d['slug'] ?? '' }}" data-dest-name="{{ $d['name'] }}">
                     @if (! empty($d['image']))
-                        <img src="{{ $d['image'] }}" alt="{{ filled($d['image_alt'] ?? null) ? $d['image_alt'] : $L('Tours en ', 'Tours in ', 'Tours em ') . $d['name'] }}" class="fh-dcard__img" loading="lazy" decoding="async" width="{{ $di === 0 ? 1280 : 640 }}" height="{{ $di === 0 ? 700 : 640 }}">
+                        <img src="{{ $d['image'] }}" @if (! empty($d['image_srcset'])) srcset="{{ $d['image_srcset'] }}" sizes="{{ $di === 0 ? '(min-width:768px) 56vw, 100vw' : '(min-width:768px) 28vw, 50vw' }}" @endif alt="{{ filled($d['image_alt'] ?? null) ? $d['image_alt'] : $L('Tours en ', 'Tours in ', 'Tours em ') . $d['name'] }}" class="fh-dcard__img" loading="lazy" decoding="async" width="{{ $di === 0 ? 1280 : 640 }}" height="{{ $di === 0 ? 700 : 640 }}">
                     @endif
                     <div class="fh-dcard__body">
                         @if (filled($d['eyebrow'] ?? null))<span class="fh-dcard__badge">{{ $d['eyebrow'] }}</span>@endif
@@ -555,11 +563,11 @@
                         @if (filled($d['description'] ?? null))<p class="fh-dcard__desc">{{ $d['description'] }}</p>@endif
                         @if (filled($d['places'] ?? null))<p class="fh-dcard__places">{{ $d['places'] }}</p>@endif
                         @if ($di === 0)
-                            <span class="fh-dcard__cta fh-dcard__cta--gold">{{ $L('Explorar', 'Explore', 'Explorar') }} {{ $d['name'] }}
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8"/></svg></span>
+                            <a href="{{ $d['url'] }}" class="fh-dcard__cta fh-dcard__cta--gold" data-find>{{ $L('Ver tours en', 'View tours in', 'Ver tours em') }} {{ $d['name'] }}
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8"/></svg></a>
                         @else
-                            <span class="fh-dcard__cta"><u>{{ $L('Ver tours', 'See tours', 'Ver tours') }}</u>
-                                <i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8"/></svg></i></span>
+                            <a href="{{ $d['url'] }}" class="fh-dcard__cta" data-find><u>{{ $L('Ver tours en', 'View tours in', 'Ver tours em') }} {{ $d['name'] }}</u>
+                                <i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8"/></svg></i></a>
                         @endif
                     </div>
                 </article>
@@ -571,9 +579,9 @@
 
 {{-- ── TEXTO SEO (Ajustes -> Home -> "Texto SEO"): vacío = no se imprime NADA. HTML ya sanitizado por SeoContentHtml (lista blanca). ── --}}
 @if (! empty($homeSeoText))
-@push('head')
-    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261130a">
-@endpush
+@pushOnce('head', 'home-seo-css')
+    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261130b">
+@endPushOnce
 <section class="fh-sec fh-seotext" aria-label="{{ $homeSeoText['title'] ?? $L('Sobre nuestros tours en Perú', 'About our tours in Peru', 'Sobre nossos tours no Peru') }}">
     <div class="fh-wrap">
         <div class="fh-seotext__in">
@@ -801,9 +809,9 @@
     $fhGuidesTitle = trim(strip_tags((string) \App\Models\Setting::get('home_guides_title_' . $locale)))
         ?: $L('Guías para planear tu viaje a Perú', 'Guides to plan your trip to Peru', 'Guias para planejar sua viagem ao Peru');
 @endphp
-@push('head')
-    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261130a">
-@endpush
+@pushOnce('head', 'home-seo-css')
+    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261130b">
+@endPushOnce
 <section class="fh-sec fh-guides-sec" id="guias" aria-labelledby="guides-title">
     <div class="fh-wrap">
         <h2 id="guides-title" class="fh-h2">{{ $fhGuidesTitle }}</h2>
@@ -828,7 +836,7 @@
     </div>
 </section>
 @endif
-{{-- ── PREGUNTAS FRECUENTES (H2 SEO id faq-title). details/summary: el texto está SIEMPRE en el HTML = microdatos FAQPage ── --}}
+{{-- ── PREGUNTAS FRECUENTES (H2 SEO id faq-title). details/summary: el texto está SIEMPRE en el HTML = JSON-LD FAQPage generado del mismo array ── --}}
 @php
     $defaultHomeFaqs = \App\Support\HomeDefaults::faqs();
     $rawHomeFaqs = \App\Models\Setting::get('home_faqs');
@@ -846,24 +854,44 @@
             'a_' . $locale => $x['answer_' . $locale] ?? ($x['answer_es'] ?? ''),
         ])->all();
     }
+
+    // FAQPage JSON-LD generado del MISMO array $faqs que se pinta abajo (paridad total, tildes reales). Sin microdatos en el HTML.
+    $faqLd = [
+        '@context' => 'https://schema.org',
+        '@type' => 'FAQPage',
+        '@id' => url('/' . $locale) . '#faq',
+        'mainEntity' => collect($faqs)->map(fn ($f) => [
+            'q' => trim((string) ($f['q_' . $locale] ?? $f['q_es'] ?? '')),
+            'a' => trim((string) ($f['a_' . $locale] ?? $f['a_es'] ?? '')),
+        ])->filter(fn ($f) => $f['q'] !== '' && $f['a'] !== '')->map(fn ($f) => [
+            '@type' => 'Question',
+            'name' => $f['q'],
+            'acceptedAnswer' => ['@type' => 'Answer', 'text' => $f['a']],
+        ])->values()->all(),
+    ];
 @endphp
+@if (! empty($faqLd['mainEntity']))
+@push('schema')
+<x-schema-raw :json="json_encode($faqLd, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)" />
+@endpush
+@endif
 <section class="fh-sec fh-faq-sec" id="faq" aria-labelledby="faq-title">
     <div class="fh-wrap">
         <p class="fh-over">{{ \App\Models\Setting::get('home_sec_faq_eyebrow_' . $locale) ?: $L('Respuestas sin fricción', 'Answers without friction', 'Respostas sem atrito') }}</p>
         <h2 id="faq-title" class="fh-h2 fh-h2--reg">{{ \App\Models\Setting::get('home_sec_faq_title_' . $locale) ?: $L('Lo que quizá te preguntas', 'What you may be wondering', 'O que você talvez esteja se perguntando') }}</h2>
-        <div class="lvt-faq fh-faq" itemscope itemtype="https://schema.org/FAQPage">
+        <div class="lvt-faq fh-faq">
             @foreach ($faqs as $i => $faqItem)
             @php
                 $q = $faqItem['q_' . $locale] ?? $faqItem['q_es'] ?? '';
                 $a = $faqItem['a_' . $locale] ?? $faqItem['a_es'] ?? '';
             @endphp
-                <details class="lvt-faq__item" itemscope itemprop="mainEntity" itemtype="https://schema.org/Question">
+                <details class="lvt-faq__item">
                     <summary>
-                        <span itemprop="name">{{ $q }}</span>
+                        <span>{{ $q }}</span>
                         <span class="lvt-faq__plus" aria-hidden="true">+</span>
                     </summary>
-                    <div class="lvt-faq__a" itemscope itemprop="acceptedAnswer" itemtype="https://schema.org/Answer">
-                        <p itemprop="text">{{ $a }}</p>
+                    <div class="lvt-faq__a">
+                        <p>{{ $a }}</p>
                     </div>
                 </details>
             @endforeach
@@ -961,6 +989,7 @@
 @push('head')
     <link rel="preload" as="font" type="font/woff2" href="{{ asset('fonts/raleway-var.woff2') }}" crossorigin>
     <link rel="preload" as="font" type="font/woff2" href="{{ asset('fonts/roboto-var.woff2') }}" crossorigin>
+    <link rel="preload" as="font" type="font/woff2" href="{{ asset('fonts/raleway-italic.woff2') }}" crossorigin>
 @endpush
 @push('scripts')
     <script src="{{ asset('js/home-sheets.js') }}?v=20261121a" defer></script>

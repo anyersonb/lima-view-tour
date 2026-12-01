@@ -21,8 +21,29 @@
     un JSON-LD roto en el <head> es peor que no tener schema, y evita que
     basura llegada por SQL directo se cuele cruda.
 --}}
+@props(['json' => null, 'stripTypes' => []])
 @php
     $decoded = json_decode((string) ($json ?? ''));
+
+    // Opcional (:strip-types="['FAQPage']"): descarta del JSON-LD los nodos de esos @type (en @graph, lista o raíz).
+    // Lo usa solo la home, que genera su FAQPage desde las FAQ visibles. Sin el prop, comportamiento idéntico al de siempre.
+    if ($stripTypes && json_last_error() === JSON_ERROR_NONE && $decoded !== null) {
+        $stripTypes = (array) $stripTypes;
+        $hasStripped = static function ($node) use ($stripTypes): bool {
+            $types = is_object($node) ? (array) ($node->{'@type'} ?? []) : [];
+
+            return count(array_intersect($stripTypes, array_map('strval', $types))) > 0;
+        };
+        if (is_object($decoded) && isset($decoded->{'@graph'}) && is_array($decoded->{'@graph'})) {
+            $decoded->{'@graph'} = array_values(array_filter($decoded->{'@graph'}, fn ($n) => ! $hasStripped($n)));
+            if ($decoded->{'@graph'} === []) { $decoded = null; }
+        } elseif (is_array($decoded)) {
+            $decoded = array_values(array_filter($decoded, fn ($n) => ! $hasStripped($n)));
+            if ($decoded === []) { $decoded = null; }
+        } elseif ($hasStripped($decoded)) {
+            $decoded = null;
+        }
+    }
 @endphp
 @if (json_last_error() === JSON_ERROR_NONE && $decoded !== null)
 <script type="application/ld+json">{!! json_encode(

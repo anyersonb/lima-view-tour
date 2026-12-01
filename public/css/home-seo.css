@@ -47,3 +47,9 @@
   .fh-guides--c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) { .fh-guides { scroll-behavior: auto; } }
+
+a.fh-dcard__cta:not(.fh-dcard__cta--gold) { color: #fff; }
+/* ── Destinos: "Ver tours en {región}" ahora es un enlace <a> (antes <span>) ─────────────── */
+a.fh-dcard__cta { text-decoration: none; position: relative; z-index: 3; }
+a.fh-dcard__cta:hover u, a.fh-dcard__cta:focus-visible u { border-bottom-color: #fff; }
+a.fh-dcard__cta:focus-visible { outline: 3px solid #fff; outline-offset: 3px; border-radius: 8px; }

@@ -162,7 +162,7 @@
         $globalSchemaJsonLd = \App\Models\Setting::getLocalized('schema_jsonld_global');
     @endphp
     @if ($globalSchemaJsonLd)
-        <x-schema-raw :json="$globalSchemaJsonLd" />
+        <x-schema-raw :json="$globalSchemaJsonLd" :strip-types="($stripFaqSchema ?? false) ? ['FAQPage'] : []" />
     @endif
     @stack('schema')
 
