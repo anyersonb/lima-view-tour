@@ -24,6 +24,12 @@ class HomeComposer
 {
     public function compose(View $view): void
     {
+        // Regiones activas compartidas entre reviewStats() y reviews(): una consulta en vez de dos (solo durante esta composición).
+        HomeSections::memoScope(fn () => $this->build($view));
+    }
+
+    private function build(View $view): void
+    {
         $search = $this->safe('search', static fn () => TourSearch::options());
 
         $view->with([

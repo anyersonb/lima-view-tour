@@ -214,6 +214,38 @@ class HomeSections
 
     // ─── 5. Reseñas: distribución + filtro por destino ───────────────────
 
+    /** @var \Illuminate\Support\Collection<int, Region>|null memo solo mientras dura el scope del HomeComposer */
+    private static ?\Illuminate\Support\Collection $regionsMemo = null;
+
+    private static bool $memoScope = false;
+
+    /**
+     * Regiones activas por id. Dentro de memoScope() (una sola composición de la home) se consulta UNA vez
+     * aunque la pidan reviewStats() y HomeFinalSections::reviews(); fuera del scope siempre va a la BD.
+     */
+    public static function activeRegionsById(): \Illuminate\Support\Collection
+    {
+        if (! self::$memoScope) {
+            return Region::active()->get()->keyBy('id');
+        }
+
+        return self::$regionsMemo ??= Region::active()->get()->keyBy('id');
+    }
+
+    /** Ejecuta $fn con las colecciones compartidas memoizadas y las suelta al terminar (aunque falle). */
+    public static function memoScope(\Closure $fn): mixed
+    {
+        self::$memoScope = true;
+        self::$regionsMemo = null;
+
+        try {
+            return $fn();
+        } finally {
+            self::$memoScope = false;
+            self::$regionsMemo = null;
+        }
+    }
+
     /**
      * Agregados de TODAS las reseñas visibles (Testimonial::published():
      * status=approved Y is_active) — no solo las destacadas. Devuelve null con
@@ -236,7 +268,7 @@ class HomeSections
             return null;
         }
 
-        $regions = Region::active()->get()->keyBy('id');
+        $regions = self::activeRegionsById();
         $byRegion = [];
         $destinationByTestimonial = [];
 

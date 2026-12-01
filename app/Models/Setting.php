@@ -20,6 +20,7 @@ class Setting extends Model
         // (se notaba al editar metas o textos y no ver el cambio hasta un
         // cache:clear manual).
         $clear = function (): void {
+            static::flushMemo();
             Cache::forget('settings.all');
             Cache::forget('settings.all_view');
         };
@@ -27,11 +28,41 @@ class Setting extends Model
         static::deleted($clear);
     }
 
+    /**
+     * Memo por request de 'settings.all': evita leer y deserializar el array completo del cache (driver file)
+     * en cada una de las ~55 llamadas a get() de un render. Solo en peticiones web (o tests): en consola
+     * (queue workers, schedule) un proceso largo no debe quedarse con valores viejos. Se invalida junto con
+     * el cache al guardar/borrar un Setting y se ata a la instancia de la app (cada test arranca limpio).
+     *
+     * @var array<string, mixed>|null
+     */
+    private static ?array $memo = null;
+
+    private static ?\WeakReference $memoApp = null;
+
+    public static function flushMemo(): void
+    {
+        self::$memo = null;
+        self::$memoApp = null;
+    }
+
     public static function get(string $key, mixed $default = null): mixed
     {
+        $app = app();
+        $canMemo = ! $app->runningInConsole() || $app->runningUnitTests();
+
+        if ($canMemo && self::$memo !== null && self::$memoApp?->get() === $app) {
+            return self::$memo[$key] ?? $default;
+        }
+
         $all = Cache::rememberForever('settings.all', function () {
             return static::all()->mapWithKeys(fn ($s) => [$s->key => static::castValue($s->value, $s->type)])->all();
         });
+
+        if ($canMemo) {
+            self::$memo = $all;
+            self::$memoApp = \WeakReference::create($app);
+        }
 
         return $all[$key] ?? $default;
     }
