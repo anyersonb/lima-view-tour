@@ -733,7 +733,8 @@ body:has(.fx){background:#f7f2e9}
 .fx .recs ul, .fx .recs ol { padding-left: 0; list-style: none; }
 .fx .recs li, .fx .recs p { font-size: 13px; line-height: 1.5; margin-top: 0; }
 
-/* Lote 2 · P3: reserva el hueco de la barra de scroll para que al bloquear el scroll (cajon abierto) la pagina no salte ~7px en escritorio. */
-html:has(.fx) { scrollbar-gutter: stable; }
+/* Lote 2 · P3: el salto al abrir el cajon se compensa con padding-right en JS (tours/show.blade.php open/close). scrollbar-gutter dejaba una franja clara sin oscurecer. */
 /* Lote 2 · P4: con el calendario abierto, el borde superior verde del boton "Anadir al carrito" asomaba bajo el calendario (queda tapado a medias); se oculta mientras se elige fecha. */
 body:has(.flatpickr-calendar.open) .fx #fi-add { visibility: hidden; }
+/* Lote 2 · P3: el header fijo tambien se compensa para que no se corra al abrir el cajon */
+html.fi-modal .site-header { padding-right: var(--lvt-sbw, 0px); }

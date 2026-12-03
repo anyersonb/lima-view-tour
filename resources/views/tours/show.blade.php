@@ -335,7 +335,7 @@
 
 @push('head')
 {{-- Ficha final (28-nov-2026): CSS plano propio, todo bajo .fx (no depende del build de Vite). Subir ?v= en cada cambio. --}}
-<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261204a">
+<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261204b">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
 @endpush
 
@@ -849,13 +849,13 @@
                     this.opener = pick;
                     this.err = ''; this.confirming = false;
                     this.open = true; document.documentElement.classList.add('fi-modal');
-                    document.body.style.overflow = 'hidden';
+                    var sbw = window.innerWidth - document.documentElement.clientWidth; document.body.style.overflow = 'hidden'; if (sbw > 0) { document.body.style.paddingRight = sbw + 'px'; document.documentElement.style.setProperty('--lvt-sbw', sbw + 'px'); }
                     var self = this;
                     this.$nextTick(function () { if (self.$refs.closeBtn) self.$refs.closeBtn.focus(); });
                 },
                 close: function () {
                     this.open = false; document.documentElement.classList.remove('fi-modal');
-                    document.body.style.overflow = '';
+                    document.body.style.overflow = ''; document.body.style.paddingRight = ''; document.documentElement.style.removeProperty('--lvt-sbw');
                     var op = this.opener;
                     if (!op || !op.isConnected || op.offsetParent === null) { op = document.getElementById('fi-add') || document.querySelector('.site-header__cart-btn'); }
                     if (op && op.focus) { op.focus(); }

@@ -300,3 +300,6 @@ body, .font-sans { font-family: 'Roboto', ui-sans-serif, system-ui, -apple-syste
 html[data-input="pointer"] .fh-sh__btn:focus-visible,
 html[data-input="pointer"] .cf-sheet .cf-x:focus-visible,
 html[data-input="pointer"] .fx .drawer .close:focus-visible { outline: 0; box-shadow: none; }
+
+/* Lote 2 · el WhatsApp flotante no asoma detras de modales/cajones abiertos */
+html.fi-modal .lvt-wa, body:has(.cf-overlay.cf-open) .lvt-wa { visibility: hidden; }

@@ -1,0 +1,27 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Ojo lote 2 · maqueta vs render</title>
+<style>body{font-family:system-ui,sans-serif;background:#f4f1ea;margin:0;padding:24px;color:#153f32}h1{margin:0 0 4px}section{background:#fff;border-radius:12px;padding:16px;margin:18px 0}.row{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}figure{margin:0;flex:1 1 300px}figure img{width:100%;border:1px solid #ddd;border-radius:6px}figcaption{font-size:13px;font-weight:700;margin:4px 0}.v{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:700}.ok{background:#dce9dc}.obs{background:#fbecc8}p{font-size:14px;line-height:1.5}</style>
+<h1>Lote 2 · maqueta vs render (commit 27503bf)</h1><p>Veredicto global: <b>PASA CON OBSERVACIONES</b>. Maquetas HTML locales; render en 127.0.0.1:8010.</p>
+<section><h2>1. Footer · ENVIAR dorado <span class="v obs">PASA · 1 pulido</span></h2><p>La maqueta HOME no trae footer de boletín; la referencia es el CTA dorado "Descubrir mis experiencias" de la misma maqueta. Se integra bien con el footer verde. Pulido: dos dorados distintos en la misma vista (#dca955 en CTA final vs #efbd66 en ENVIAR).</p><div class="row">
+<figure><figcaption>Maqueta HOME 430 (referencia de los CTA dorados, ver abajo del todo)</figcaption><img src="cmp-home-cards-maqueta-430.png"></figure>
+<figure><figcaption>Render 390</figcaption><img src="cmp-footer-render-390.png"></figure>
+<figure><figcaption>Render 1440</figcaption><img src="cmp-footer-render-1440.png"></figure></div></section>
+<section><h2>2. Home · sheet de detalle 2x2 <span class="v obs">PASA · 1 pulido</span></h2><p>Con hora de salida: 4 celdas 2x2 parejas, "5:00 a. m." correcto. Sin hora (p. ej. Full Day Lima Ancestral) quedan 3 celdas y "Destino" ocupa todo el ancho.</p><div class="row">
+<figure><figcaption>Maqueta HOME 430 (chips 2x2 en card)</figcaption><img src="cmp-home-cards-maqueta-430.png"></figure>
+<figure><figcaption>Render 430</figcaption><img src="cmp-home-sheet-render-430.png"></figure>
+<figure><figcaption>Render 1440</figcaption><img src="cmp-home-sheet-render-1440b.png"></figure></div></section>
+<section><h2>3. Ficha · cajón y calendario <span class="v obs">PASA · 1 pulido</span></h2><p>El cajón ya no repite la hora en la línea de datos. Con el calendario abierto no queda hueco raro: el calendario tapa el bloque y "Cancelación gratuita" queda justo debajo. Pulido: franja beige sin oscurecer de ~15px en el borde derecho a 1440 con el cajón abierto (scrollbar-gutter).</p><div class="row">
+<figure><figcaption>Maqueta 390 · bloque de reserva</figcaption><img src="cmp-ficha-reserva-maqueta-390.png"></figure>
+<figure><figcaption>Render 390 · bloque de reserva</figcaption><img src="cmp-ficha-reserva-render-390.png"></figure>
+<figure><figcaption>Render 390 · calendario abierto</figcaption><img src="cmp-ficha-calendario-render-390.png"></figure>
+<figure><figcaption>Render 390 · cajón del carrito</figcaption><img src="cmp-ficha-cajon-render-390.png"></figure></div><div class="row">
+<figure><figcaption>Maqueta 1440 · cajón</figcaption><img src="cmp-ficha-cajon-maqueta-1440.png"></figure>
+<figure><figcaption>Render 1440 · cajón (franja derecha)</figcaption><img src="cmp-ficha-cajon-render-1440.png"></figure>
+<figure><figcaption>Render 1440 · calendario abierto</figcaption><img src="cmp-ficha-calendario-render-1440.png"></figure></div></section>
+<section><h2>4. Carrito · modal de términos 14px <span class="v obs">PASA · 2 pulidos</span></h2><p>Se lee bien a 14px (la maqueta usa 10/11px). Pulidos: el WhatsApp flotante asoma oscurecido bajo la esquina del modal a 390; a 1440 se ve la barra de scroll gris nativa con flechas dentro del modal.</p><div class="row">
+<figure><figcaption>Maqueta 390</figcaption><img src="cmp-terminos-maqueta-390.png"></figure>
+<figure><figcaption>Render 390</figcaption><img src="cmp-terminos-render-390.png"></figure>
+<figure><figcaption>Maqueta 1440</figcaption><img src="cmp-terminos-maqueta-1440.png"></figure>
+<figure><figcaption>Render 1440</figcaption><img src="cmp-terminos-render-1440.png"></figure></div></section>
+<section><h2>5. Home 768 · Destinos <span class="v ok">PASA</span></h2><p>Vuelve el círculo blanco con flecha verde; "Ver tours en Cusco" entra sin desbordar. Contenido: el chip "AVENTURA EN EL DES..." sale recortado con puntos suspensivos, y la foto de Cusco es Larcomar (Lima).</p><div class="row">
+<figure><figcaption>Render 768</figcaption><img src="cmp-destinos-render-768.png"></figure></div></section>
+</html>

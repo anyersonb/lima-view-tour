@@ -723,3 +723,6 @@
 
 /* O23 · títulos de las cards del carrito vacío: interlineado normal (no dos renglones sueltos) */
 .cf-recommendation h3, .cf-empty-recommendation h3 { line-height:1.2; }
+
+/* Lote 2 · barra de scroll fina del color de la marca dentro del modal de terminos (no la gris nativa) */
+.cf-overlay:has(.cf-info-list) .cf-info-list { scrollbar-width: thin; scrollbar-color: #c9bfae transparent; }
