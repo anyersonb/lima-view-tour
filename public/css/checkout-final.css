@@ -712,6 +712,9 @@
 .cf-overlay:has(.cf-info-list) .cf-info-list + .cf-solid-btn { flex:0 0 auto;margin-top:0; }
 .cf-overlay:has(.cf-info-list) .cf-info-row { padding:11px 2px;border:0;border-top:1px solid #e6e8df;border-radius:0;background:transparent; }
 .cf-overlay:has(.cf-info-list) .cf-info-row:first-child { border-top:0; }
+/* Lote 2 · P2: texto del modal de términos a 14px (maqueta), interlineado cómodo; el scroll interno y el "Cerrar" fijo no cambian. */
+.cf-overlay:has(.cf-info-list) .cf-info-row { font-size:14px;line-height:1.55; }
+.cf-overlay:has(.cf-info-list) .cf-info-row strong { font-size:14px;margin-bottom:4px; }
 .cf-overlay:has(.cf-info-list) .cf-info-row--highlight { padding:12px;border:0;border-radius:10px;background:#dce9dc; }
 
 /* O21 · subtítulo del total: cada dato en su línea y sin el "·" colgando (en escritorio la columna mide ~156px y también partía) */

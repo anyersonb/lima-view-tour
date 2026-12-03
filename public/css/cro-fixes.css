@@ -276,9 +276,9 @@ body, .font-sans { font-family: 'Roboto', ui-sans-serif, system-ui, -apple-syste
 
 /* PP-3 · Botón ENVIAR del boletín (footer) en el verde único #153f32.
    El footer es #153f32: se distingue con borde dorado de la marca (DECISIÓN PENDIENTE: confirmar con Anyerson). */
-#form-newsletter button[type="submit"] { background: #153f32; color: #fff; border: 2px solid #efbd66; }
+#form-newsletter button[type="submit"] { background: #efbd66; color: #153f32; border: 2px solid #efbd66; font-weight: 700; }
 #form-newsletter button[type="submit"]:hover,
-#form-newsletter button[type="submit"]:active { background: #1d5444; }
+#form-newsletter button[type="submit"]:active { background: #f6d08a; border-color: #f6d08a; color: #153f32; }
 #form-newsletter button[type="submit"]:focus-visible { outline: 3px solid #efbd66; outline-offset: 3px; }
 
 /* PP-4 · Selector de idioma "ES" igual en todas las páginas <1024px (variante compacta del home). */

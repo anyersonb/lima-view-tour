@@ -335,7 +335,7 @@
 
 @push('head')
 {{-- Ficha final (28-nov-2026): CSS plano propio, todo bajo .fx (no depende del build de Vite). Subir ?v= en cada cambio. --}}
-<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261203a">
+<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261204a">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
 @endpush
 
@@ -1620,7 +1620,8 @@
                         <strong x-text="row.title"></strong>
                         <small>
                             <span x-text="row.date_label || i18n.no_date"></span>
-                            <template x-if="row.departure_label"><span> · <span x-text="row.departure_label"></span></span></template>
+                            {{-- Lote 2 P1: con varios horarios el selector de abajo ya muestra la hora elegida: no se repite en la linea de datos. Con UN solo horario no hay selector y la hora se ve aqui. --}}
+                            <template x-if="row.departure_label && !(row.available_slots && row.available_slots.length > 1)"><span> · <span x-text="row.departure_label"></span></span></template>
                             · <span x-text="paxText(row)"></span>
                         </small>
                         <template x-if="row.available_slots && row.available_slots.length > 1">

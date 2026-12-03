@@ -19,6 +19,15 @@
   var tx = (cfg && cfg.tx) || {};
   var locale = (cfg && cfg.locale) || document.documentElement.lang || 'es';
 
+  // Hora "HH:MM" (24 h) -> mismo formato que el resto del sitio: es "9:00 a. m.", en "9:00 AM", pt "9:00".
+  function fmtTime(v) {
+    var m = /^(\d{1,2}):(\d{2})/.exec(String(v || ''));
+    if (!m) return v;
+    var h = parseInt(m[1], 10), mi = m[2], lc = String(locale).slice(0, 2);
+    if (lc === 'es') return (h % 12 || 12) + ':' + mi + (h < 12 ? ' a. m.' : ' p. m.');
+    if (lc === 'en') return (h % 12 || 12) + ':' + mi + (h < 12 ? ' AM' : ' PM');
+    return h + ':' + mi;
+  }
   function T(k) { return tx[k] != null ? tx[k] : ''; }
 
   /* ---------- utilidades DOM ---------- */
@@ -444,8 +453,7 @@
 
     var cells = [];
     if (t.duration) cells.push([T('duration'), t.duration]);
-    if (t.language) cells.push([T('language'), t.language]);
-    if (t.departure_time) cells.push([T('departure'), t.departure_time]);
+    if (t.departure_time) cells.push([T('departure'), fmtTime(t.departure_time)]);
     if (t.modality) cells.push([T('type'), t.modality]);
     var rg = (t.region && t.region.name) || t.location;
     if (rg) cells.push([T('region'), rg]);
