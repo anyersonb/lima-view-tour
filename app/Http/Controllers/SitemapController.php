@@ -275,7 +275,7 @@ class SitemapController extends Controller
             $url = $base . '/es/tours/detalle/' . $tour->slug;
             $price = $tour->price ? ('US$' . number_format((float) $tour->price, 0)) : null;
             $dur = $tour->duration ? (', ' . $tour->duration) : '';
-            $desc = trim((string) ($tour->subtitle_es ?: strip_tags((string) $tour->description_es)));
+            $desc = \App\Support\RichText::stripMarkdown((string) ($tour->subtitle_es ?: $tour->description_es));
             $desc = $desc !== '' ? \Illuminate\Support\Str::limit($desc, 140) : 'Tour en Perú';
             $suffix = $price ? (' — desde ' . $price . ' por persona' . $dur) : $dur;
             $L[] = '- [' . $tour->title . '](' . $url . '): ' . $desc . $suffix;

@@ -41,4 +41,19 @@ final class RichText
     {
         return str_replace('**', '', (string) $text);
     }
+
+    /**
+     * Texto plano para extractos (sheet, finder, llms.txt): sin HTML, sin marcas markdown
+     * (**, *, _, #, viñetas, `código`, [txt](url)) y con espacios colapsados. No pierde texto.
+     */
+    public static function stripMarkdown(?string $text): string
+    {
+        $t = html_entity_decode(strip_tags((string) $text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $t = preg_replace('/\[([^\]\r\n]+)\]\((?:[^)\s]*)\)/u', '$1', $t) ?? $t;
+        $t = preg_replace('/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+•][ \t]+|\d+[.)][ \t]+)/mu', '', $t) ?? $t;
+        $t = preg_replace('/(\*{1,3}|(?<![\p{L}\p{N}])_{1,3}|~~|`)(?=\S)([^\r\n]*?\S)\1(?![\p{L}\p{N}])/u', '$2', $t) ?? $t;
+        $t = preg_replace('/\*+|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])|`/u', '', $t) ?? $t;
+
+        return trim((string) preg_replace('/\s+/u', ' ', $t));
+    }
 }

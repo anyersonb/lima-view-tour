@@ -136,9 +136,9 @@ class TourFinder
     private static function card(Tour $t, string $locale, bool $exact, int $score): array
     {
         $card = HomeFinalSections::pickCard($t, $locale);
-        $summary = trim(html_entity_decode(strip_tags((string) $t->localized('subtitle', $locale)), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $summary = RichText::stripMarkdown((string) $t->localized('subtitle', $locale));
         if ($summary === '') {
-            $summary = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags((string) $t->localized('description', $locale)), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+            $summary = RichText::stripMarkdown((string) $t->localized('description', $locale));
         }
 
         $card['exact'] = $exact;
