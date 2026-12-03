@@ -13,7 +13,7 @@ export default {
     theme: {
         extend: {
             fontFamily: {
-                sans: ['"Albert Sans"', ...defaultTheme.fontFamily.sans],
+                sans: ['"Roboto"', ...defaultTheme.fontFamily.sans],
                 display: ['"Hedvig Letters Serif"', 'serif'],
                 price: ['"Instrument Serif"', 'serif'],
             },

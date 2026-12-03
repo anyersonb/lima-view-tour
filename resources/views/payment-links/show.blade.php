@@ -177,7 +177,7 @@
 @if ($usable)
 @push('scripts')
 @if ($culqiEnabled ?? false)
-<link rel="stylesheet" href="{{ asset('css/checkout.css') }}?v=20261121e">
+<link rel="stylesheet" href="{{ asset('css/checkout.css') }}?v=20261202a">
 <script src="https://checkout.culqi.com/js/v4"></script>
 @endif
 @if ($paypalOffered)

@@ -543,7 +543,7 @@
 @endphp
 @if (count($fhDest))
 @pushOnce('head', 'home-seo-css')
-    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261130b">
+    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261202a">
 @endPushOnce
 <section class="fh-sec fh-dest-sec" id="destinos" aria-labelledby="destinos-title">
     <div class="fh-wrap">
@@ -580,7 +580,7 @@
 {{-- ── TEXTO SEO (Ajustes -> Home -> "Texto SEO"): vacío = no se imprime NADA. HTML ya sanitizado por SeoContentHtml (lista blanca). ── --}}
 @if (! empty($homeSeoText))
 @pushOnce('head', 'home-seo-css')
-    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261130b">
+    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261202a">
 @endPushOnce
 <section class="fh-sec fh-seotext" aria-label="{{ $homeSeoText['title'] ?? $L('Sobre nuestros tours en Perú', 'About our tours in Peru', 'Sobre nossos tours no Peru') }}">
     <div class="fh-wrap">
@@ -825,7 +825,7 @@
         ?: $L('Guías para planear tu viaje a Perú', 'Guides to plan your trip to Peru', 'Guias para planejar sua viagem ao Peru');
 @endphp
 @pushOnce('head', 'home-seo-css')
-    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261130b">
+    <link rel="stylesheet" href="{{ asset('css/home-seo.css') }}?v=20261202a">
 @endPushOnce
 <section class="fh-sec fh-guides-sec" id="guias" aria-labelledby="guides-title">
     <div class="fh-wrap">

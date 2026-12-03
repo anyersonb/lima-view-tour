@@ -259,3 +259,38 @@ button.bg-orange-500.text-white:hover,
   .g-recaptcha { width: 262px; height: 67px; overflow: visible; }
   .g-recaptcha > div { transform: scale(.86); transform-origin: 0 0; }
 }
+
+/* ==========================================================================
+   Pixel-perfect 2-dic-2026 (maquetación) — GLOBAL: afecta a todas las páginas.
+   ========================================================================== */
+
+/* PP-1 · Cifras alineadas (lining) en todo el sitio: Raleway trae cifras "old-style" por defecto y
+   "US$85.00" se leía "85.oo". font-variant-numeric se hereda; los precios que ya declaraban
+   tabular-nums ahora llevan "lining-nums tabular-nums". */
+html { font-variant-numeric: lining-nums; }
+
+/* PP-2 · Sin Albert Sans (ya no se descarga): cuerpo y footer en Roboto / Raleway (sistema vigente).
+   Tailwind compilado todavía lista Albert Sans en .font-sans; se anula aquí para no depender del build. */
+body, .font-sans { font-family: 'Roboto', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji'; }
+.site-footer__heading, #newsletter-title { font-family: 'Raleway', 'Roboto', system-ui, sans-serif; font-weight: 700; }
+
+/* PP-3 · Botón ENVIAR del boletín (footer) en el verde único #153f32.
+   El footer es #153f32: se distingue con borde dorado de la marca (DECISIÓN PENDIENTE: confirmar con Anyerson). */
+#form-newsletter button[type="submit"] { background: #153f32; color: #fff; border: 2px solid #efbd66; }
+#form-newsletter button[type="submit"]:hover,
+#form-newsletter button[type="submit"]:active { background: #1d5444; }
+#form-newsletter button[type="submit"]:focus-visible { outline: 3px solid #efbd66; outline-offset: 3px; }
+
+/* PP-4 · Selector de idioma "ES" igual en todas las páginas <1024px (variante compacta del home). */
+@media (max-width: 1023.98px) {
+  .site-header button[aria-haspopup="listbox"] > span:first-child,
+  .site-header button[aria-haspopup="listbox"] .lvt-lang-full,
+  .site-header button[aria-haspopup="listbox"] > svg { display: none; }
+  .site-header button[aria-haspopup="listbox"] .lvt-lang-short { display: inline; letter-spacing: .02em; }
+  .site-header button[aria-haspopup="listbox"] { background: transparent; border: 1px solid color-mix(in srgb, currentColor 40%, transparent); border-radius: 14px; min-height: 44px; min-width: 52px; justify-content: center; font-weight: 800; }
+}
+
+/* PP-5 · Cabecera de la FICHA en escritorio: contenido en contenedor (logo x≈107 a 1440) como la maqueta. */
+@media (min-width: 1280px) {
+  body:has(.fx) .site-header__bar { max-width: 1226px; margin-inline: auto; padding-inline: 0; }
+}

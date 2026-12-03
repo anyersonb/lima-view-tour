@@ -335,7 +335,7 @@
 
 @push('head')
 {{-- Ficha final (28-nov-2026): CSS plano propio, todo bajo .fx (no depende del build de Vite). Subir ?v= en cada cambio. --}}
-<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261130b">
+<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261202a">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
 @endpush
 
@@ -1428,7 +1428,7 @@
         {{-- Opiniones de viajeros: solo reales --}}
         <section class="section" id="resenas" aria-labelledby="reviews-title">
             <div class="ref-inner">
-                <div class="ref-heading"><span aria-hidden="true" class="ref-motif"></span><h2 id="reviews-title">{{ __('ficha_final.reviews.title_a') }}<br><em>{{ __('ficha_final.reviews.title_b') }}</em></h2></div>
+                <div class="ref-heading"><span aria-hidden="true" class="ref-motif"></span><h2 id="reviews-title">{{ __('ficha_final.reviews.title_a') }} <br><em>{{ __('ficha_final.reviews.title_b') }}</em></h2></div>
                 @if (session('review_status'))
                     <div class="fi-rform__flash fi-rform__flash--ok" role="status">{{ session('review_status') }}</div>
                 @endif

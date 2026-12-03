@@ -5,7 +5,7 @@
    Fuentes autoalojadas del sitio: Raleway (titulares) y Roboto (cuerpo) vía redesign.css.
    ========================================================================== */
 .cf-page, .cf-overlay { --forest:#103d32; --forest2:#17634c; --cream:#faf3ea; --paper:#fffdf9; --ink:#193b30; --muted:#687b6e; --line:#ded9cf; --mint:#edf5ee; --gold:#b68e50; --warm:#faf1df; --peach:#fcece6; --shadow:0 10px 28px #12342e0a;
-  font-family:'Roboto','Albert Sans',system-ui,-apple-system,'Segoe UI',Arial,sans-serif; color:var(--ink); -webkit-font-smoothing:antialiased;
+  font-family:'Roboto',system-ui,-apple-system,'Segoe UI',Arial,sans-serif; color:var(--ink); -webkit-font-smoothing:antialiased;
   background:linear-gradient(180deg,#153f32 0,#153f32 230px,#f5eee3 230px); }
 .cf-page *, .cf-page *::before, .cf-page *::after { box-sizing:border-box; }
 :where(.cf-page, .cf-overlay) :where(button, input, select) { font:inherit; } /* especificidad 0: no pisa las reglas de una clase (R1) */
@@ -567,7 +567,7 @@
 .cf-page input[type="checkbox"] { border-radius:3px; }
 .cf-page input[type="radio"]:checked, .cf-page input[type="checkbox"]:checked, .cf-page input[type="radio"]:focus, .cf-page input[type="checkbox"]:focus { background-image:none; background-color:transparent; border-color:currentColor; box-shadow:none; }
 /* R3: las ventanas están fuera de .cf-page: fuente y foco propios */
-.cf-overlay { font-family:'Roboto','Albert Sans',system-ui,-apple-system,'Segoe UI',Arial,sans-serif; color:var(--ink); }
+.cf-overlay { font-family:'Roboto',system-ui,-apple-system,'Segoe UI',Arial,sans-serif; color:var(--ink); }
 .cf-overlay button, .cf-overlay input, .cf-overlay a { font-family:inherit; }
 .cf-overlay h2, .cf-overlay h3, .cf-recommendation h3, .cf-empty-recommendation-title { font-family:'Raleway','Roboto',system-ui,sans-serif; font-weight:700; }
 .cf-sheet h2 { font-weight:800; }
@@ -676,3 +676,30 @@
 .cf-page .cf-tour-extra { text-decoration:none;gap:4px; }
 .cf-page .cf-tour-extra .cf-tx { text-decoration:underline;text-decoration-color:#b79465;text-underline-offset:3px; }
 .cf-page .cf-tour-extra .cf-chev { flex:none;margin-top:1px; }
+
+/* ==========================================================================
+   Pixel-perfect 2-dic-2026 — carrito / checkout
+   ========================================================================== */
+
+/* Ventana "Términos y política de cancelación": modal CENTRADO como la maqueta (min(440px, 100%-28px)),
+   no panel inferior. Se identifica por su contenido (.cf-info-list); "Editar"/"¿Qué incluye?" siguen siendo sheet inferior.
+   El texto interno lo gestiona programación. */
+.cf-overlay:has(.cf-info-list) { align-items:center;padding:14px; }
+.cf-overlay:has(.cf-info-list) .cf-sheet { width:min(440px,100%);border-radius:22px;max-height:min(90dvh,850px);padding-bottom:20px;box-shadow:0 24px 70px #0006; }
+
+/* Botones de la tarjeta de tour: tamaño visual de la maqueta (Editar 86x32, Eliminar/¿Qué incluye? 12px).
+   El área táctil sigue >=44px por el ::after (inset negativo) que ya tienen. */
+.cf-page .cf-tour-media .cf-edit { min-height:32px;font-size:12px;padding:6px 3px; }
+.cf-page .cf-remove-tour { font-size:12px; }
+.cf-page .cf-tour-extra { font-size:11px; }
+.cf-page .cf-tour-extra::after { content:'';position:absolute;inset:-10px -6px; }
+.cf-page .cf-tour-extra { position:relative; }
+@media (min-width:860px) {
+  .cf-page .cf-tour-media .cf-edit { width:86px;min-height:32px;font-size:12px;padding:6px 8px;margin-inline:auto; }
+  .cf-page .cf-remove-tour { font-size:12px; }
+  .cf-page .cf-tour-body>.cf-tour-extra { font-size:12px; }
+}
+
+/* Título largo del admin en la línea del carrito: máximo 3 líneas (móvil) / 2 (escritorio) en vez de 5 */
+.cf-page .cf-tour-name { display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden; }
+@media (min-width:860px) { .cf-page .cf-tour-name { -webkit-line-clamp:2; } }

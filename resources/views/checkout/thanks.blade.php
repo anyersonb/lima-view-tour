@@ -25,7 +25,7 @@
 @section('body_class', 'lvt-page-checkout')
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('css/checkout.css') }}?v=20261121e">
+<link rel="stylesheet" href="{{ asset('css/checkout.css') }}?v=20261202a">
 @endpush
 
 @section('content')

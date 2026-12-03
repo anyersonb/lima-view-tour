@@ -34,7 +34,7 @@
 @section('body_class', 'lvt-page-checkout lvt-page-tracking')
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261130d">
+<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261202a">
 <link rel="stylesheet" href="{{ asset('css/tracking.css') }}?v=20261128e">
 @endpush
 

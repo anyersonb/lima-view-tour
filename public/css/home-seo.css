@@ -4,7 +4,7 @@
 
 /* ── Texto SEO editorial ─────────────────────────────────────────── */
 .fh-seotext { margin-top: 44px; }
-.fh-seotext__in { max-width: 72ch; margin-inline: auto; color: #2b3a34; font-family: 'Roboto', 'Albert Sans', system-ui, sans-serif; font-size: 16px; line-height: 1.7; }
+.fh-seotext__in { max-width: 72ch; margin-inline: auto; color: #2b3a34; font-family: 'Roboto',  system-ui, sans-serif; font-size: 16px; line-height: 1.7; }
 .fh-seotext__title { margin: 0 0 14px; font-family: 'Raleway', 'Roboto', system-ui, sans-serif; font-weight: 700; font-size: clamp(23px, 5.4vw, 30px); line-height: 1.18; color: #153f32; }
 .fh-seotext__body > :first-child { margin-top: 0; }
 .fh-seotext__body > :last-child { margin-bottom: 0; }
@@ -32,7 +32,7 @@
 .fh-guide__ph { display: block; width: 100%; aspect-ratio: 16 / 9; background: linear-gradient(135deg, #153f32, #2a6e58); }
 .fh-guide__body { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px; flex: 1; }
 .fh-guide__title { margin: 0; font-family: 'Raleway', 'Roboto', system-ui, sans-serif; font-weight: 700; font-size: 17px; line-height: 1.25; color: #153f32; }
-.fh-guide__txt { margin: 0; font-family: 'Roboto', 'Albert Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.5; color: #4a5a53; }
+.fh-guide__txt { margin: 0; font-family: 'Roboto',  system-ui, sans-serif; font-size: 14px; line-height: 1.5; color: #4a5a53; }
 .fh-guide__more { margin-top: auto; padding-top: 6px; font-weight: 700; font-size: 14px; color: #153f32; }
 .fh-guide:hover .fh-guide__title, .fh-guide:focus-visible .fh-guide__title { text-decoration: underline; text-underline-offset: 3px; }
 .fh-guide:focus-visible { outline: 3px solid #ffd500; outline-offset: 2px; }
