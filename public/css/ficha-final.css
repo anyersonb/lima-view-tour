@@ -715,3 +715,20 @@ body:has(.fx){background:#f7f2e9}
   .flatpickr-calendar.open .flatpickr-days, .flatpickr-calendar.open .dayContainer { width: 100%; min-width: 0; max-width: none; }
   .flatpickr-calendar.open .flatpickr-day { max-width: none; flex-basis: 14.2857%; width: 14.2857%; }
 }
+
+/* N5 · cajón del carrito: el horario va en la línea de metadatos; el selector de horario es un control discreto en línea (no un chip tipo botón) */
+.fx .cart-slot{display:inline-flex;align-items:center;gap:6px;margin-top:6px}
+.fx .cart-slot-label{display:inline;margin:0;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:#5b6f63}
+.fx .cart-slot-label::after{content:":"}
+.fx .cart-slot select{min-height:44px;border:0;border-bottom:1px solid #1b6448;border-radius:0;background:transparent;padding:0 4px;font-size:16px;font-weight:700;color:#1b6448;cursor:pointer}
+
+/* B3 · calendario del mismo ancho que el campo de fecha en escritorio (el ancho lo fija un hook onOpen en show.blade.php) */
+.flatpickr-calendar.open.lvt-fp-fit { max-width: none; }
+.flatpickr-calendar.open.lvt-fp-fit .flatpickr-innerContainer, .flatpickr-calendar.open.lvt-fp-fit .flatpickr-rContainer,
+.flatpickr-calendar.open.lvt-fp-fit .flatpickr-days, .flatpickr-calendar.open.lvt-fp-fit .dayContainer { width: 100%; min-width: 0; max-width: none; }
+.flatpickr-calendar.open.lvt-fp-fit .flatpickr-day { max-width: none; flex-basis: 14.2857%; width: 14.2857%; }
+
+/* N8 · "Recomendaciones" abierto: sin sangría extra y con el mismo cuerpo que el título (13px), como la maqueta */
+.fx .recs > :not(summary) { margin: 4px 0 0; padding-left: 0; font-size: 13px; line-height: 1.5; }
+.fx .recs ul, .fx .recs ol { padding-left: 0; list-style: none; }
+.fx .recs li, .fx .recs p { font-size: 13px; line-height: 1.5; margin-top: 0; }

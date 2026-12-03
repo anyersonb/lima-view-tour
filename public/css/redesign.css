@@ -1257,11 +1257,12 @@ html.fh-sh-lock, html.fh-sh-lock body { overflow: hidden; }
 
 /* Destinos · cards pequeñas: <380px una columna; 380-419 flecha en línea; >=420 círculo ↗ de 32px.
    "Ver tours en {región}" SIEMPRE en una línea y sin chocar con el botón. */
-.fh-dest { grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 380px) { .fh-dest { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 767px) { .fh-dest { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 380px) and (max-width: 767px) { .fh-dest { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .fh-dcard:not(.fh-dcard--big) .fh-dcard__body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto auto auto; align-content: stretch; row-gap: 4px; padding: 14px 12px; }
 .fh-dcard:not(.fh-dcard--big) .fh-dcard__title { grid-row: 2; }
-.fh-dcard:not(.fh-dcard--big) .fh-dcard__desc { grid-row: 3; align-self: start; display: none; } /* móvil: la card de 190px no admite descripción; el texto sigue en el DOM */
+.fh-dcard:not(.fh-dcard--big) .fh-dcard__desc { grid-row: 3; align-self: start; }
+@media (max-width: 767px) { .fh-dcard:not(.fh-dcard--big) .fh-dcard__desc { display: none; } } /* móvil: la card de 190px no admite descripción; el texto sigue en el DOM */
 .fh-dcard:not(.fh-dcard--big) .fh-dcard__places { grid-row: 4; }
 .fh-dcard:not(.fh-dcard--big) .fh-dcard__cta { grid-row: 5; }
 .fh-dcard__cta { gap: 4px; font-size: 12.5px; min-height: 44px; }
@@ -1295,3 +1296,15 @@ html.fh-sh-lock, html.fh-sh-lock body { overflow: hidden; }
 .fh-st__lists h4, .fh-st__res h4 { font-family: 'Raleway', 'Roboto', system-ui, sans-serif; }
 .fh-st__cell:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
+
+/* O15 · "Tu tour recomendado": precio + tachado SIEMPRE juntos y en su propia línea en las 4 cards */
+.fh-rc__price { flex: 1 0 100%; display: flex; align-items: baseline; gap: 4px 10px; white-space: nowrap; }
+
+/* O19 · chips rápidos del hero en escritorio: caben en una sola fila (antes 3+1 con "Tours de Aventura" huérfano) */
+@media (min-width: 1024px) {
+  .fh-quick { flex-wrap: nowrap; gap: 6px; }
+  .fh-quick li { min-width: 0; flex: 0 1 auto; }
+  .fh-chip { padding: 0 9px; gap: 6px; font-size: 13.5px; white-space: nowrap; }
+  .fh-chip svg { width: 18px; height: 18px; }
+}
+@media (min-width: 1024px) and (max-width: 1279px) { .fh-quick { flex-wrap: wrap; } }

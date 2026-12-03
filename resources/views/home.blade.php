@@ -1009,7 +1009,7 @@
     <link rel="preload" as="font" type="font/woff2" href="{{ asset('fonts/raleway-italic.woff2') }}" crossorigin>
 @endpush
 @push('scripts')
-    <script src="{{ asset('js/home-sheets.js') }}?v=20261121a" defer></script>
+    <script src="{{ asset('js/home-sheets.js') }}?v=20261203a" defer></script>
 @endpush
 
 @endsection

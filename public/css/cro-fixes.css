@@ -290,7 +290,13 @@ body, .font-sans { font-family: 'Roboto', ui-sans-serif, system-ui, -apple-syste
   .site-header button[aria-haspopup="listbox"] { background: transparent; border: 1px solid color-mix(in srgb, currentColor 40%, transparent); border-radius: 14px; min-height: 44px; min-width: 52px; justify-content: center; font-weight: 800; }
 }
 
-/* PP-5 · Cabecera de la FICHA en escritorio: contenido en contenedor (logo x≈107 a 1440) como la maqueta. */
+/* PP-5/N4 · Cabecera contenida en escritorio en TODAS las páginas (logo x≈107 a 1440), como la ficha de la maqueta. */
 @media (min-width: 1280px) {
-  body:has(.fx) .site-header__bar { max-width: 1226px; margin-inline: auto; padding-inline: 0; }
+  .site-header__bar { max-width: 1226px; margin-inline: auto; padding-inline: 0; }
 }
+
+/* O17/N6 · foco inicial en la X de las ventanas: el aro solo aparece con teclado (data-input lo fija un script de layouts/app).
+   Con ratón/táctil el foco programático no pinta aro; con teclado se conserva el aro de siempre. */
+html[data-input="pointer"] .fh-sh__btn:focus-visible,
+html[data-input="pointer"] .cf-sheet .cf-x:focus-visible,
+html[data-input="pointer"] .fx .drawer .close:focus-visible { outline: 0; box-shadow: none; }

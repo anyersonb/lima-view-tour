@@ -335,7 +335,7 @@
 
 @push('head')
 {{-- Ficha final (28-nov-2026): CSS plano propio, todo bajo .fx (no depende del build de Vite). Subir ?v= en cada cambio. --}}
-<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261202a">
+<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261203a">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
 @endpush
 
@@ -579,7 +579,14 @@
         document.querySelectorAll('[data-booking-date]').forEach(function (el) {
             var initialDate = (typeof Alpine !== 'undefined') ? Alpine.store('booking').date : el.value;
             if (initialDate) { config.defaultDate = initialDate; } else { delete config.defaultDate; }
-            flatpickr(el, config);
+            var fpi = flatpickr(el, config); fpi = Array.isArray(fpi) ? fpi[0] : fpi;
+            // B3: en escritorio el calendario mide lo mismo que el campo de fecha
+            fpi.config.onOpen.push(function () {
+                var f = fpi.altInput || fpi.input, c = fpi.calendarContainer;
+                if (!f || !c) return;
+                if (window.innerWidth >= 768) { c.classList.add('lvt-fp-fit'); c.style.width = Math.round(f.getBoundingClientRect().width) + 'px'; }
+                else { c.classList.remove('lvt-fp-fit'); c.style.width = ''; }
+            });
         });
     }
 
@@ -1613,7 +1620,7 @@
                         <strong x-text="row.title"></strong>
                         <small>
                             <span x-text="row.date_label || i18n.no_date"></span>
-                            <template x-if="row.departure_label && !(row.available_slots && row.available_slots.length > 1)"><span> · <span x-text="row.departure_label"></span></span></template>
+                            <template x-if="row.departure_label"><span> · <span x-text="row.departure_label"></span></span></template>
                             · <span x-text="paxText(row)"></span>
                         </small>
                         <template x-if="row.available_slots && row.available_slots.length > 1">

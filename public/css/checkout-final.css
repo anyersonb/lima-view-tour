@@ -703,3 +703,22 @@
 /* Título largo del admin en la línea del carrito: máximo 3 líneas (móvil) / 2 (escritorio) en vez de 5 */
 .cf-page .cf-tour-name { display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden; }
 @media (min-width:860px) { .cf-page .cf-tour-name { -webkit-line-clamp:2; } }
+
+/* N6 · modal de términos: altura máxima con scroll interno de la lista y pie ("Cerrar") siempre visible;
+   bloques planos separados por una línea fina (como la maqueta), no una caja por bloque. */
+.cf-overlay:has(.cf-info-list) .cf-sheet { display:flex;flex-direction:column;overflow:hidden;max-height:min(88dvh,850px);padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
+.cf-overlay:has(.cf-info-list) #cf-sheet-body { display:flex;flex-direction:column;min-height:0;flex:1 1 auto; }
+.cf-overlay:has(.cf-info-list) .cf-info-list { overflow-y:auto;min-height:0;flex:1 1 auto;gap:0;margin:8px 0 12px;overscroll-behavior:contain; }
+.cf-overlay:has(.cf-info-list) .cf-info-list + .cf-solid-btn { flex:0 0 auto;margin-top:0; }
+.cf-overlay:has(.cf-info-list) .cf-info-row { padding:11px 2px;border:0;border-top:1px solid #e6e8df;border-radius:0;background:transparent; }
+.cf-overlay:has(.cf-info-list) .cf-info-row:first-child { border-top:0; }
+.cf-overlay:has(.cf-info-list) .cf-info-row--highlight { padding:12px;border:0;border-radius:10px;background:#dce9dc; }
+
+/* O21 · subtítulo del total en móvil: cada dato en su línea y sin el "·" colgando al final de la primera */
+@media (max-width: 859px) {
+  .cf-total-left small .cf-sep { display:none; }
+  .cf-total-left small .cf-nw { display:block; }
+}
+
+/* O23 · títulos de las cards del carrito vacío: interlineado normal (no dos renglones sueltos) */
+.cf-recommendation h3, .cf-empty-recommendation h3 { line-height:1.2; }

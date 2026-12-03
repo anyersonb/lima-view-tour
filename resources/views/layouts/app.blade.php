@@ -50,6 +50,7 @@
 <head>
     <meta charset="UTF-8">
     <script>document.documentElement.classList.remove('no-js');document.documentElement.classList.add('js');</script>
+    <script>(function(d){var h=d.documentElement,m=function(e){h.setAttribute("data-input",e.type==="keydown"?"key":"pointer")};d.addEventListener("pointerdown",m,true);d.addEventListener("keydown",m,true);})(document);</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -269,8 +270,8 @@
     @stack('head')
     {{-- CRO móvil 18-nov-2026: CSS plano SIN build (no depende de recompilar Vite). Va DESPUÉS de Vite y de los
          <style> de cada vista para ganar por orden de cascada. Subir ?v= en cada cambio. --}}
-    <link rel="stylesheet" href="{{ asset('css/cro-fixes.css') }}?v=20261202a">
-    <link rel="stylesheet" href="{{ asset('css/redesign.css') }}?v=20261202b">
+    <link rel="stylesheet" href="{{ asset('css/cro-fixes.css') }}?v=20261203a">
+    <link rel="stylesheet" href="{{ asset('css/redesign.css') }}?v=20261203a">
 </head>
 <body class="bg-white @yield('body_class')">
     {{-- Sin <noscript> de GTM: el iframe no aporta medicion util (los eventos dependen de JS). --}}

@@ -359,9 +359,11 @@
       if (r.location || r.region) { m.appendChild(el('span', '', r.location || r.region)); }
       if (r.duration) { m.appendChild(el('span', '', r.duration)); }
       var unit = r.price_unit === 'group' ? T('grp') : T('pp');
-      m.appendChild(el('span', '', T('from') + ' · ' + unit));
-      m.appendChild(el('b', '', money(r.price)));
-      if (r.discount_percent != null && r.price_before) { m.appendChild(el('s', '', money(r.price_before))); }
+      var pg = el('span', 'fh-rc__price');
+      pg.appendChild(el('span', '', T('from') + ' · ' + unit));
+      pg.appendChild(el('b', '', money(r.price)));
+      if (r.discount_percent != null && r.price_before) { pg.appendChild(el('s', '', money(r.price_before))); }
+      m.appendChild(pg);
       if (filtered) m.appendChild(el('span', 'fh-rc__tag' + (alt ? ' fh-rc__tag--alt' : ''), alt ? T('alt') : T('exact')));
       info.appendChild(m);
       c.appendChild(info);
