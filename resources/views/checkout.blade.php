@@ -90,7 +90,7 @@
 @section('body_class', 'lvt-page-checkout lvt-page-checkout-final')
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261203a">
+<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261203b">
 @endpush
 
 @section('content')

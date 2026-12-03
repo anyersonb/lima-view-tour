@@ -1280,6 +1280,12 @@ html.fh-sh-lock, html.fh-sh-lock body { overflow: hidden; }
   .fh-dcard__cta i { width: 40px; height: 40px; }
   .fh-dcard__cta i svg { width: 15px; height: 15px; }
 }
+/* 768-1023: las cards pequeñas miden ~178px; el círculo de 40px recortaba "Ver tours en Cusco" -> flecha en línea */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .fh-dcard:not(.fh-dcard--big) .fh-dcard__cta { gap: 4px; font-size: 12.5px; }
+  .fh-dcard:not(.fh-dcard--big) .fh-dcard__cta i { width: 20px; height: 20px; background: transparent; color: #fff; }
+  .fh-dcard:not(.fh-dcard--big) .fh-dcard__cta i svg { width: 14px; height: 14px; }
+}
 
 /* Foco del buscador: un solo anillo (el del contenedor); el input no pinta el anillo azul de @tailwindcss/forms */
 .fh-search input:focus, .fh-search input:focus-visible { outline: 0; box-shadow: none; border: 0; }
