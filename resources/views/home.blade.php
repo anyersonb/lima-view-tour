@@ -788,6 +788,7 @@
                 f = { t: b.dataset.f, v: b.dataset.v || '' };
                 apply();
             });
+            if (more) more.addEventListener('click', function () { expanded = true; more.setAttribute('aria-expanded', 'true'); apply(); });
         })();
     </script>
     @endif
