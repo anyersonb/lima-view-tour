@@ -786,6 +786,7 @@
                 var b = e.target.closest('button[data-f]'); if (!b) return;
                 box.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
                 f = { t: b.dataset.f, v: b.dataset.v || '' };
+                if (f.t === 'all' && more) { expanded = false; more.setAttribute('aria-expanded', 'false'); }
                 apply();
             });
             if (more) more.addEventListener('click', function () { expanded = true; more.setAttribute('aria-expanded', 'true'); apply(); });

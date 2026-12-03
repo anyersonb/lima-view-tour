@@ -49,6 +49,7 @@
 .bg-teal-900, .bg-teal-950 { background-color: var(--dark); }
 .hover\:bg-teal-900:hover, .hover\:bg-teal-950:hover { background-color: var(--dark); }
 .text-teal-800, .hover\:text-teal-800:hover { color: var(--forest); }
+@media (min-width: 640px) { .sm\:text-white { color: #fff; } } /* el alias verde no debe pisar sm:text-white (hero /tours sobre foto) */
 .text-teal-800\/70, .text-teal-800\/75, .text-teal-800\/80, .text-teal-800\/85 { color: var(--muted); }
 .bg-cream-100 { background-color: var(--cream); }
 .bg-cream-200\/70 { background-color: var(--sage); }

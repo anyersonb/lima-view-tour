@@ -30,10 +30,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hedvig+Letters+Serif:opsz@12..24&family=Instrument+Serif:ital@0;1&display=swap">
     @vite(['resources/scss/app.scss', 'resources/js/app.js'])
+    {{-- <400px el H1 text-5xl no cabe con px-8 (desbordaba a 320). --}}
+    <style>@media (max-width: 399px) { .gr-hero { padding-left: 1.25rem; padding-right: 1.25rem; } .gr-hero h1 { font-size: 2.25rem; } }</style>
 </head>
 <body class="font-sans">
     <main class="min-h-screen grid lg:grid-cols-2">
-        <section class="bg-cream-100 flex flex-col justify-center px-8 lg:px-20 py-16">
+        <section class="gr-hero bg-cream-100 flex flex-col justify-center px-8 lg:px-20 py-16">
             <p class="text-[11px] uppercase tracking-[0.25em] text-teal-800/70 font-semibold">{{ $graciasBadge }}</p>
             <h1 class="mt-4 font-display text-5xl lg:text-7xl text-teal-800 leading-[1.05]">{!! nl2br(e($graciasTitle)) !!}</h1>
             <p class="mt-5 text-sm text-teal-800/75 leading-relaxed max-w-md">{{ $graciasBody }}</p>
