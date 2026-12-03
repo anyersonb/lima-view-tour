@@ -90,7 +90,7 @@
 @section('body_class', 'lvt-page-checkout lvt-page-checkout-final')
 
 @push('head')
-<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261130d">
+<link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261202a">
 @endpush
 
 @section('content')
@@ -376,7 +376,11 @@
     <div class="cf-info-list">
         <div class="cf-info-row cf-info-row--highlight"><strong>{{ __('checkout_ui.cf_cond_cancel') }}</strong>{{ filled($legalTexts['cancellation'] ?? null) ? $legalTexts['cancellation'] : __('checkout_payment.cancellation_full') }}</div>
         <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cond_pickup') }}</strong>{{ __('checkout_ui.cf_cond_pickup_body') }}</div>
-        <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cond_pay') }}</strong>{{ __('checkout_ui.cf_cond_pay_body') }}</div>
+        @foreach (['full', 'deposit', 'later'] as $condMode)
+            <div class="cf-info-row" data-cf-cond-mode="{{ $condMode }}"><strong>{{ __('checkout_ui.cf_cond_pay') }}</strong>{{ __('checkout_ui.cf_cond_pay_body_' . $condMode) }}</div>
+        @endforeach
+        <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cond_suspend') }}</strong>{{ __('legal.refund_s4_body') }}</div>
+        <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cond_howto') }}</strong>{{ __('legal.refund_s5_body', ['email' => \App\Support\LegalInfo::email(), 'phone' => \App\Support\LegalInfo::phone()]) }}</div>
         @if (filled($legalTexts['refund_days'] ?? null))
             <div class="cf-info-row"><strong>{{ __('checkout_ui.cf_cond_refund') }}</strong>{{ __('checkout_ui.cf_cond_refund_body', ['days' => $legalTexts['refund_days']]) }}</div>
         @endif

@@ -49,7 +49,7 @@ class SecurityHeaders
         'worker-src' => "'self' blob:",
         'object-src' => "'none'",
         'base-uri' => "'self'",
-        'form-action' => "'self' https://checkout.culqi.com https://www.paypal.com https://*.paypal.com",
+        'form-action' => "'self' https://checkout.culqi.com https://www.paypal.com https://*.paypal.com https://www.facebook.com",
     ];
 
     /**

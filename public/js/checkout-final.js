@@ -141,6 +141,12 @@
     }
     function showConditions() {
         openSheet(sheetTitle(T.condTitle) + tpl('cf-tpl-conditions'), T.condTitle);
+        syncConditionsMode();
+    }
+    // Deja visible solo el texto de "Pago" que corresponde al modo elegido (100 % / 50 % / pagar después).
+    function syncConditionsMode() {
+        var m = mode();
+        $$('[data-cf-cond-mode]', $('#cf-sheet')).forEach(function (row) { row.hidden = row.getAttribute('data-cf-cond-mode') !== m; });
     }
 
     // ── Editar / añadir: "Configura tu tour" ────────────────────
@@ -567,7 +573,7 @@
             var terms = $('#cf-terms'); if (terms) terms.addEventListener('change', function () { fieldError('terms', false); });
             var dial = $('#cf-country'); if (dial) dial.addEventListener('change', function () { fieldError('phone', false); });
             $$('input[name="pay_method"]').forEach(function (r) { r.addEventListener('change', function () { syncMethod(); trackPaymentInfo(); }); });
-            $$('input[name="payment_mode"]').forEach(function (r) { r.addEventListener('change', function () { setStatus(''); updatePaymentSummary(); trackPaymentInfo(); }); });
+            $$('input[name="payment_mode"]').forEach(function (r) { r.addEventListener('change', function () { setStatus(''); updatePaymentSummary(); syncConditionsMode(); trackPaymentInfo(); }); });
         }
 
         var copy = $('#cf-review-copy');

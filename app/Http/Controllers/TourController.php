@@ -91,8 +91,13 @@ class TourController extends Controller
         $related = Tour::published()->where('id', '!=', $tour->id)
             ->when($tour->region_id, fn ($q) => $q->where('region_id', $tour->region_id))
             ->limit(4)->get();
+        // Misma región primero; solo si no alcanzan se completa con tours de otras regiones (nunca se reemplazan los de la región).
         if ($related->count() < 4) {
-            $related = Tour::published()->where('id', '!=', $tour->id)->limit(4)->get();
+            $extra = Tour::published()
+                ->where('id', '!=', $tour->id)
+                ->whereNotIn('id', $related->pluck('id'))
+                ->limit(4 - $related->count())->get();
+            $related = $related->concat($extra)->values();
         }
 
         // Reseñas propias del tour (publicadas). Se leen una sola vez: las usan la vista y el contrato de la ficha.

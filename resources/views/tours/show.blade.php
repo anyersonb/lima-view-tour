@@ -244,7 +244,7 @@
         return $h < 12 ? __('ficha.slot_morning') : ($h < 18 ? __('ficha.slot_afternoon') : __('ficha.slot_evening'));
     };
     $noticeParts = [];
-    if (count($slotsAll) <= 1) {
+    if (count($slotsAll) <= 1 && \App\Support\BookingCalendar::hasOwnDepartureTime($tour)) {
         $only = $slotsAll[0] ?? $bookingDepartureTime;
         $noticeParts[] = __('ficha.notice_single_slot', ['time' => str_replace(' ', "\u{00A0}", rtrim(\App\Support\BookingCalendar::timeLabel($only), '.'))]);
     }
@@ -1083,6 +1083,9 @@
     // Línea bajo el precio: primeros ítems de "Incluye" mientras quepan en una línea.
     $incParts = [];
     foreach ($incs as $ii) {
+        // La línea ya antepone "Incluye:"; si el ítem del admin empieza igual ("Incluye guía…"), se quita el prefijo.
+        $ii = trim((string) preg_replace('/^\s*(?:incluye|includes?|inclui)\s*[:\-–]?\s+/iu', '', (string) $ii));
+        if ($ii === '') { continue; }
         if ($incParts && mb_strlen(implode(', ', array_merge($incParts, [$ii])), 'UTF-8') > 56) { break; }
         $incParts[] = $ii;
     }

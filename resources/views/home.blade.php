@@ -642,6 +642,8 @@
     $rs = ! empty($homeReviewStats) ? $homeReviewStats : null;
     $fhCards = (array) ($homeReviews['cards'] ?? []);
     $reviewCount = count($fhCards);
+    // Máximo de tarjetas visibles al cargar (maqueta: 3); el resto queda tras "Ver más reseñas".
+    $fhRevInitial = 3;
     $fhAvg = $rs ? number_format($rs['average'], 1) : $fhRating;
     $fhPlatforms = collect((array) ($homeReviews['platforms'] ?? []))->filter(fn ($p) => in_array($p['key'] ?? '', ['google', 'tripadvisor', 'viator'], true))->values();
     $fhShowPlat = ! empty($homeReviews['show_platform_filter']) && $fhPlatforms->count() > 1;
@@ -717,7 +719,7 @@
                                 $rvPhotoUrls = array_slice((array) ($c['photos'] ?? []), 0, 3);
                                 $rvLong    = mb_strlen($rvQuote) > 150;
                             @endphp
-                            <figure class="fh-rv" data-platform="{{ $c['platform'] ?? 'web' }}" data-destino="{{ $c['destination'] ?? '' }}" data-fotos="{{ ! empty($c['has_photos']) ? 1 : 0 }}">
+                            <figure class="fh-rv" @if ($loop->index >= $fhRevInitial) data-extra="1" hidden @endif data-platform="{{ $c['platform'] ?? 'web' }}" data-destino="{{ $c['destination'] ?? '' }}" data-fotos="{{ ! empty($c['has_photos']) ? 1 : 0 }}">
                                 <div class="fh-rv__av">
                                     @if ($rvAvatarUrl)
                                         <img src="{{ $rvAvatarUrl }}" alt="{{ $L('Foto de ', 'Photo of ', 'Foto de ') . $rvName }}" loading="lazy" width="50" height="50">
@@ -746,6 +748,9 @@
                         @endforeach
                     </div>
                     <p class="fh-rev__empty" id="fh-rev-empty" hidden>{{ $L('No hay reseñas con ese filtro.', 'No reviews match this filter.', 'Não há avaliações com esse filtro.') }}</p>
+                    @if ($reviewCount > $fhRevInitial)
+                        <div class="fh-rev__google"><button type="button" class="fh-gbtn" id="fh-rev-more" aria-controls="fh-revs" aria-expanded="false">{{ $L('Ver más reseñas', 'See more reviews', 'Ver mais avaliações') }}</button></div>
+                    @endif
                 @endif
 
                 <div class="fh-rev__google">
@@ -758,20 +763,30 @@
         </div>
     </div>
 
-    @if ($fhHasFilters)
+    @if ($reviewCount > 0)
     <script>
         (function () {
-            var box = document.getElementById('fh-rev-filter'); if (!box) return;
-            var cards = document.querySelectorAll('#fh-revs > .fh-rv'), empty = document.getElementById('fh-rev-empty');
-            box.addEventListener('click', function (e) {
-                var b = e.target.closest('button[data-f]'); if (!b) return;
-                box.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
-                var t = b.dataset.f, v = b.dataset.v || '', n = 0;
+            var box = document.getElementById('fh-rev-filter');
+            var cards = document.querySelectorAll('#fh-revs > .fh-rv'), empty = document.getElementById('fh-rev-empty'), more = document.getElementById('fh-rev-more');
+            var f = { t: 'all', v: '' }, expanded = false;
+            function ok(c) { return f.t === 'all' || (f.t === 'platform' && c.dataset.platform === f.v) || (f.t === 'dest' && c.dataset.destino === f.v) || (f.t === 'photos' && c.dataset.fotos === '1'); }
+            function apply() {
+                var n = 0, extraHidden = 0;
                 cards.forEach(function (c) {
-                    var ok = t === 'all' || (t === 'platform' && c.dataset.platform === v) || (t === 'dest' && c.dataset.destino === v) || (t === 'photos' && c.dataset.fotos === '1');
-                    c.hidden = !ok; if (ok) n++;
+                    var match = ok(c), extra = c.dataset.extra === '1';
+                    // Con un filtro activo se muestran todas las coincidencias; sin filtro, solo las primeras hasta pulsar "Ver más".
+                    var show = match && (f.t !== 'all' || expanded || !extra);
+                    c.hidden = !show; if (match) n++;
+                    if (match && f.t === 'all' && extra && !expanded) extraHidden++;
                 });
                 if (empty) empty.hidden = n > 0;
+                if (more) { more.parentNode.hidden = !(f.t === 'all' && !expanded && extraHidden > 0); }
+            }
+            if (box) box.addEventListener('click', function (e) {
+                var b = e.target.closest('button[data-f]'); if (!b) return;
+                box.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+                f = { t: b.dataset.f, v: b.dataset.v || '' };
+                apply();
             });
         })();
     </script>
