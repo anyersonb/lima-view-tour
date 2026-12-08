@@ -679,9 +679,9 @@
                             items: [Object.assign({}, window.__lvtTourItem, { quantity: qty })]
                         }, { fb: 'AddToCart' });
                     }
-                    window.dispatchEvent(new CustomEvent('lvt-cart-open', { detail: r.data.cart }));
-                    var counter = document.querySelector('.site-header__badge');
-                    if (counter && r.data.cart) { counter.textContent = r.data.cart.count; }
+                    // Directo al checkout (pedido del cliente 8-dic): sin cajón intermedio.
+                    if (btn) { btn.disabled = true; if (label) { label.textContent = I18N.adding || labelText; } }
+                    window.location.href = (r.data.cart && r.data.cart.cart_url) || @json(route('cart.index', ['locale' => $locale]));
                     return;
                 }
                 if (r.res.status === 422) {

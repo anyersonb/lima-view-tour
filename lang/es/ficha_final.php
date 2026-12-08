@@ -64,7 +64,7 @@ return [
         'extras_open' => 'Añadir extras opcionales',
         'extras_edit' => 'Editar extras (:n) · :total',
         'total' => 'Total de la reserva',
-        'add' => 'Añadir al carrito',
+        'add' => 'Reservar ahora',
         'cancel_free' => 'Cancelación gratuita',
         'cancel_text' => 'Con más de 24 horas de anticipación.',
         'cancel_link' => 'Consulta los plazos de cambio y devolución',

@@ -64,7 +64,7 @@ return [
         'extras_open' => 'Add optional extras',
         'extras_edit' => 'Edit extras (:n) · :total',
         'total' => 'Booking total',
-        'add' => 'Add to cart',
+        'add' => 'Book now',
         'cancel_free' => 'Free cancellation',
         'cancel_text' => 'More than 24 hours in advance.',
         'cancel_link' => 'See the change and refund terms',
