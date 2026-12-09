@@ -26,9 +26,10 @@
 
     $ogImage = trim($__env->yieldContent('og_image'));
     if ($ogImage === '') {
-        $ogImage = $defaultOgImage
-            ? (\Illuminate\Support\Str::startsWith($defaultOgImage, ['http', '/']) ? $defaultOgImage : asset($defaultOgImage))
-            : asset('assets/banners/banner-hero.jpg');
+        // Ajustes > SEO "OG Image por defecto": la sube Filament al disco "public" (seo/xxx.webp), servido en /storage/.
+        // ImagePath::url resuelve eso y también los valores sembrados bajo public/ ("assets/...") y URLs absolutas.
+        $ogImage = \App\Support\ImagePath::url(is_array($defaultOgImage) ? (string) (array_values($defaultOgImage)[0] ?? '') : (string) $defaultOgImage)
+            ?: asset('assets/banners/banner-hero.jpg');
     }
 
     $gaId = $settings['seo_google_analytics_id'] ?? null;

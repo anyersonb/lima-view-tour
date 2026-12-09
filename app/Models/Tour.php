@@ -344,6 +344,21 @@ class Tour extends Model
         return false;
     }
 
+    /**
+     * Texto del badge de la tarjeta en el idioma pedido. badge_text es el de ES;
+     * en EN/PT usa badge_text_en / badge_text_pt y, si están vacíos, el de ES.
+     */
+    public function badgeText(?string $locale = null): ?string
+    {
+        $locale ??= app()->getLocale();
+        $value = in_array($locale, ['en', 'pt'], true) ? trim((string) $this->getAttribute("badge_text_{$locale}")) : '';
+        if ($value === '') {
+            $value = trim((string) $this->badge_text);
+        }
+
+        return $value !== '' ? $value : null;
+    }
+
     public function getCoverUrlAttribute(): string
     {
         return ImagePath::url($this->cover_image) ?? asset('assets/banners/banner-hero.jpg');

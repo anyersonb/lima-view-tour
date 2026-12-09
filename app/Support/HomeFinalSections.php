@@ -293,7 +293,7 @@ class HomeFinalSections
     public static function pickCard(Tour $t, string $locale): array
     {
         $url = HomeSections::tourUrl($t, $locale);
-        $badge = trim((string) $t->badge_text);
+        $badge = (string) $t->badgeText($locale);
 
         // Chips curados del cliente (máx. 4, el marcado "acento" va en naranja);
         // sin ninguno, los derivados de siempre (duración, idioma, recojo...).

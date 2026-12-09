@@ -90,7 +90,7 @@
                 'title'     => is_object($t) ? $t->title                                         : $t['title'],
                 'before'    => is_object($t) ? ($t->price_before ?? null)                        : ($t['price_before'] ?? null),
                 'now'       => is_object($t) ? $t->price                                         : $t['price'],
-                'badge'     => is_object($t) ? ($t->badge_text ?? null)                          : ($t['badge_text'] ?? null),
+                'badge'     => is_object($t) ? ($t instanceof \App\Models\Tour ? $t->badgeText() : ($t->badge_text ?? null)) : ($t['badge_text'] ?? null),
                 'badgeType' => is_object($t) ? ($t->badge_type ?? 'warn')                        : ($t['badge_type'] ?? 'warn'),
                 'rating'    => $stats['average'] !== null ? number_format($stats['average'], 1) : null,
                 'reviews'   => $stats['total'],
@@ -374,7 +374,7 @@
     <div class="fh-hero__in">
         <div class="fh-hero__copy">
             <p class="fh-hero__eyebrow">{{ \App\Models\Setting::get('home_hero_eyebrow_' . $locale) ?: $L('Experiencias reales · Lima y Perú', 'Real experiences · Lima & Peru', 'Experiências reais · Lima e Peru') }}</p>
-            <h1 id="hero-title" class="fh-hero__title">{!! nl2br(e(implode("\n", $heroLines))) !!}@if ($heroLast)<br><em>{{ $heroLast }}</em>@endif</h1>
+            <h1 id="hero-title" class="fh-hero__title">{{-- Espacio antes de cada <br>: sin él el texto del H1 queda pegado ("conexpertos") para Google. --}}{!! implode(' <br>', array_map('e', $heroLines)) !!}@if ($heroLast) <br><em>{{ $heroLast }}</em>@endif</h1>
             <p class="fh-hero__lead">{{ \App\Models\Setting::get('home_hero_subtitle_' . $locale) ?: $L('Tours increíbles, información clara y reservas sin complicaciones.', 'Amazing tours, clear information and hassle-free bookings.', 'Tours incríveis, informação clara e reservas sem complicações.') }}</p>
         </div>
 
@@ -452,7 +452,7 @@
         <div class="fh-finder">
             <div class="fh-finder__intro">
                 <p class="fh-finder__eyebrow">{{ $L('Tu asesor automático', 'Your automatic advisor', 'Seu assessor automático') }}</p>
-                <h2 id="lvt-finder-title" class="fh-finder__title">{{ $L('Encuentra tu tour', 'Find your tour', 'Encontre seu tour') }}<span>{{ $L('con tres preguntas.', 'with three questions.', 'com três perguntas.') }}</span></h2>
+                <h2 id="lvt-finder-title" class="fh-finder__title">{{ $L('Encuentra tu tour', 'Find your tour', 'Encontre seu tour') }} <span>{{ $L('con tres preguntas.', 'with three questions.', 'com três perguntas.') }}</span></h2>
                 <p class="fh-finder__sub">{{ $L('Haz clic en lo que te interesa y descubre automáticamente tu tour ideal.', 'Click on what interests you and automatically find your ideal tour.', 'Clique no que lhe interessa e descubra automaticamente seu tour ideal.') }}</p>
             </div>
             <form class="fh-finder__form" id="lvt-finder" data-finder-form method="GET" action="{{ $homeSearch['action'] }}" novalidate aria-labelledby="lvt-finder-title">

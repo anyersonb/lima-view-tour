@@ -167,7 +167,11 @@ class TourResource extends Resource
                                             }),
                                     ]),
                                 Forms\Components\Grid::make(2)->schema([
-                                    Forms\Components\TextInput::make('badge_text')->label('Texto del badge')->placeholder('CUPOS LIMITADOS'),
+                                    Forms\Components\TextInput::make('badge_text')->label('Texto del badge (Español)')->placeholder('CUPOS LIMITADOS'),
+                                    Forms\Components\TextInput::make('badge_text_en')->label('Texto del badge (Inglés)')->placeholder('LIMITED SPOTS')
+                                        ->helperText('Si lo dejas vacío, en la web en inglés se muestra el texto en español.'),
+                                    Forms\Components\TextInput::make('badge_text_pt')->label('Texto del badge (Portugués)')->placeholder('VAGAS LIMITADAS')
+                                        ->helperText('Si lo dejas vacío, en la web en portugués se muestra el texto en español.'),
                                     Forms\Components\Select::make('badge_type')->label('Tipo de badge')->options([
                                         'warn' => 'Naranja (advertencia)',
                                         'error' => 'Rojo (urgencia)',

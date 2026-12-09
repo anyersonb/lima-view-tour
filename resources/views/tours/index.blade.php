@@ -81,7 +81,7 @@
             'title' => $titleVal,
             'before' => $before,
             'now' => $now,
-            'badge' => is_object($t) ? ($t->badge_text ?? null) : ($t['badge_text'] ?? null),
+            'badge' => is_object($t) ? ($t instanceof \App\Models\Tour ? $t->badgeText() : ($t->badge_text ?? null)) : ($t['badge_text'] ?? null),
             'badgeType' => is_object($t) ? ($t->badge_type ?? 'warn') : ($t['badge_type'] ?? 'warn'),
             'rating' => $stats['average'] !== null ? number_format($stats['average'], 1) : null,
             'reviews' => $stats['total'],
@@ -201,10 +201,23 @@
     // arriba, para que cada URL (catálogo completo o por región) tenga su
     // propio schema. Vacío = no imprime nada extra.
     $toursCustomSchema = \App\Support\PageSeo::schemaJsonLd($seoPageKey);
+
+    // Categorías: BreadcrumbList + FAQPage generados del "Contenido SEO" de la región (Admin → Regiones),
+    // en el idioma de la página. Para no duplicar FAQPage, se quita ese tipo del schema manual y del global.
+    $categorySchema = ($cat && ($region ?? null)) ? \App\Support\RegionCategorySchema::build($region, $cat, $locale) : null;
+    $categoryHasFaq = $categorySchema && collect($categorySchema['@graph'])->contains(fn ($n) => $n['@type'] === 'FAQPage');
+    if ($categoryHasFaq) {
+        $stripFaqSchema = true;
+    }
 @endphp
 @if ($toursCustomSchema)
 @push('schema')
-<x-schema-raw :json="$toursCustomSchema" />
+<x-schema-raw :json="$toursCustomSchema" :strip-types="$categoryHasFaq ? ['FAQPage'] : []" />
+@endpush
+@endif
+@if ($categorySchema)
+@push('schema')
+<x-schema-raw :json="json_encode($categorySchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)" />
 @endpush
 @endif
 
@@ -268,8 +281,11 @@
             </h1>
         @endif
 
-        {{-- Buscador: suelto en móvil (filtra la lista en cliente); caja blanca desde 640 px --}}
-        <div class="sm:mt-8 sm:bg-white sm:text-teal-800 sm:rounded-3xl sm:shadow-2xl sm:ring-1 sm:ring-black/5 sm:p-5 sm:max-w-2xl">
+        {{-- Buscador: suelto en móvil (filtra la lista en cliente); caja blanca desde 640 px.
+             En /tours/categoria/{destino} NO hay buscador (pedido SEO 9-dic): se muestran directo los tours
+             del destino; quedan solo los chips de destino (enlaces). --}}
+        <div class="{{ $cat ? 'sm:hidden' : 'sm:mt-8 sm:bg-white sm:text-teal-800 sm:rounded-3xl sm:shadow-2xl sm:ring-1 sm:ring-black/5 sm:p-5 sm:max-w-2xl' }}">
+            @unless ($cat)
             <p class="hidden sm:block text-[11px] font-bold uppercase tracking-[0.18em] text-teal-800/70 mb-3">{{ $L('Buscar experiencia', 'Search experience', 'Buscar experiência') }}</p>
             <form method="GET" action="{{ route('tours.results', ['locale' => $locale]) }}" class="flex items-center gap-2.5" role="search" data-tour-search-form>
                 <div class="relative flex-1 min-w-0">
@@ -282,7 +298,8 @@
                 </div>
                 <button type="submit" class="hidden sm:inline-block shrink-0 bg-teal-800 hover:bg-teal-900 text-white font-bold text-sm rounded-2xl px-6 py-3.5 transition">{{ $L('Buscar', 'Search', 'Buscar') }}</button>
             </form>
-            <div class="mt-2 sm:mt-3 flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-hide -mx-1 px-1">
+            @endunless
+            <div class="{{ $cat ? '' : 'mt-2 sm:mt-3 ' }}flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-hide -mx-1 px-1">
                 <a href="{{ route('tours.index', ['locale' => $locale]) }}"
                    class="shrink-0 rounded-full text-[13px] sm:text-sm font-semibold sm:font-bold px-4 py-1 leading-[18px] sm:leading-5 sm:px-5 sm:py-2.5 transition {{ !$cat ? 'bg-teal-800 text-white' : 'bg-cream-100 text-teal-800 sm:ring-1 sm:ring-teal-800/10 hover:bg-cream-200' }}">{{ $L('Todos', 'All', 'Todos') }}</a>
                 @foreach (['lima' => 'Lima', 'ica' => 'Ica', 'cusco' => 'Cusco'] as $rSlug => $rLabel)
@@ -402,6 +419,7 @@
                         {{ __($tourCountKey, ['count' => $totalToursCount]) }}
                     </p>
 
+                    @unless ($cat)
                     <label class="order-3 sm:order-none flex-1 min-w-0 sm:flex-none sm:ml-auto flex items-center gap-2 text-sm text-teal-800/80">
                         <span class="hidden sm:inline">{{ __('ui.sort_by') }}</span>
                         <select data-sort aria-label="{{ __('ui.sort_by') }}" class="w-full min-w-0 sm:w-auto h-[27px] sm:h-auto py-0 sm:py-2 pl-2.5 sm:pl-3 max-sm:pr-7 max-sm:text-[13px] max-sm:bg-[length:1.25rem_1.25rem] max-sm:bg-[right_0.15rem_center] rounded-lg sm:rounded-xl border-teal-800/15 text-sm text-teal-800 focus:border-teal-600 focus:ring-1 focus:ring-teal-600">
@@ -412,6 +430,7 @@
                             <option value="name">{{ __('ui.sort_name') }}</option>
                         </select>
                     </label>
+                    @endunless
                 </div>
 
                 {{-- Filtros del buscador del home (contrato §1): chips quitables + estado vacío con salida a WhatsApp --}}
