@@ -1,6 +1,6 @@
 @php
     $contactPhone = \App\Models\Setting::get('contact_phone') ?: '+51 925 886 725';
-    $contactEmail = \App\Models\Setting::get('contact_email') ?: 'reservas@limaviewtours.com';
+    $contactEmail = \App\Models\Setting::get('contact_email') ?: 'limaviewtours@gmail.com';
 @endphp
 <!doctype html>
 <html lang="{{ $locale }}">

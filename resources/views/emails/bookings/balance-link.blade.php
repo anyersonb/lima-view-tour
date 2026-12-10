@@ -10,7 +10,7 @@
     $cur          = $currency === 'USD' ? 'US$' : $currency . ' ';
     $contactPhone = \App\Models\Setting::get('contact_phone') ?: '+51 925 886 725';
     $wa           = preg_replace('/\D/', '', \App\Models\Setting::get('whatsapp') ?: $contactPhone);
-    $contactEmail = \App\Models\Setting::get('contact_email') ?: 'reservas@limaviewtours.com';
+    $contactEmail = \App\Models\Setting::get('contact_email') ?: 'limaviewtours@gmail.com';
     $payUrl       = $link->url . '?lang=' . $urlLocale;
     $tz           = \App\Support\BookingCalendar::timezone();
     $deadline     = $link->expires_at ? $link->expires_at->copy()->setTimezone($tz)->locale($urlLocale)->isoFormat('D MMM YYYY, HH:mm') : null;

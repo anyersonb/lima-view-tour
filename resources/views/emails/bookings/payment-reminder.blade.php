@@ -11,7 +11,7 @@
     $cur          = $currency === 'USD' ? 'US$' : $currency . ' ';
     $contactPhone = \App\Models\Setting::get('contact_phone') ?: '+51 925 886 725';
     $wa           = preg_replace('/\D/', '', \App\Models\Setting::get('whatsapp') ?: $contactPhone);
-    $contactEmail = \App\Models\Setting::get('contact_email') ?: 'reservas@limaviewtours.com';
+    $contactEmail = \App\Models\Setting::get('contact_email') ?: 'limaviewtours@gmail.com';
     $urlLocale    = in_array($locale, ['en', 'pt'], true) ? $locale : 'es';
     $toursUrl     = url('/' . $urlLocale . '/tours');
     $fallbackImg  = asset('assets/banners/banner-hero.jpg');

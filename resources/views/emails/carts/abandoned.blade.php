@@ -10,7 +10,7 @@
     $total    = (float) $cart->total;
 
     $contactPhone = \App\Models\Setting::get('contact_phone') ?: '+51 925 886 725';
-    $contactEmail = \App\Models\Setting::get('contact_email') ?: 'reservas@limaviewtours.com';
+    $contactEmail = \App\Models\Setting::get('contact_email') ?: 'limaviewtours@gmail.com';
     $fallbackImg  = asset('assets/banners/banner-hero.jpg');
 
     $recoverUrl = route('cart.recover', ['locale' => $locale, 'token' => $cart->token]);

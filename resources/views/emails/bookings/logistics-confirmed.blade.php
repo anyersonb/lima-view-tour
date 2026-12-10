@@ -1,6 +1,6 @@
 @php
     $contactPhone = \App\Models\Setting::get('contact_phone') ?: '+51 925 886 725';
-    $contactEmail = \App\Models\Setting::get('contact_email') ?: 'reservas@limaviewtours.com';
+    $contactEmail = \App\Models\Setting::get('contact_email') ?: 'limaviewtours@gmail.com';
     $wa = preg_replace('/\D/', '', \App\Models\Setting::get('whatsapp') ?: $contactPhone);
     $dateLocale = in_array($locale, ['en', 'pt'], true) ? $locale : 'es';
     $date = $booking->travel_date ? $booking->travel_date->copy()->locale($dateLocale)->isoFormat('dddd D MMM YYYY') : __('tracking.date_tbd', [], $locale);
