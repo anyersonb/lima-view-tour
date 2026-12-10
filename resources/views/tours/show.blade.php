@@ -202,8 +202,24 @@
     // queda en el HTML dentro de un <details> (no se pierde texto indexable respecto a la ficha anterior).
     $subtitleText = trim((string) $tour->localized('subtitle'));
     $descPlain    = trim(strip_tags((string) $tour->description));
-    $summaryLead  = $subtitleText !== '' ? $subtitleText : \Illuminate\Support\Str::limit($descPlain, 600);
-    $summaryFull  = ($descPlain !== '' && $descPlain !== $summaryLead) ? $descPlain : '';
+    // Sin subtítulo: el resumen es el arranque de la descripción y "Leer la descripción completa" muestra
+    // SOLO lo que sigue (antes repetía el inicio). Corte en salto de párrafo, fin de frase o espacio.
+    if ($subtitleText !== '') {
+        $summaryLead = $subtitleText;
+        $summaryFull = ($descPlain !== '' && $descPlain !== $subtitleText) ? $descPlain : '';
+    } elseif (mb_strlen($descPlain) <= 700) {
+        $summaryLead = $descPlain;
+        $summaryFull = '';
+    } else {
+        $head = mb_substr($descPlain, 0, 600);
+        $cut = mb_strrpos($head, "\n");
+        if ($cut === false || $cut < 200) {
+            $dot = max((int) mb_strrpos($head, '. '), (int) mb_strrpos($head, '.' . "\n"));
+            $cut = $dot >= 200 ? $dot + 1 : (mb_strrpos($head, ' ') ?: 600);
+        }
+        $summaryLead = rtrim(mb_substr($descPlain, 0, $cut));
+        $summaryFull = trim(mb_substr($descPlain, $cut));
+    }
 
     // Datos rápidos (chips): duración, recojo, idioma y los chips destacados del admin (card_chips con acento).
     $facts = [];
@@ -335,7 +351,7 @@
 
 @push('head')
 {{-- Ficha final (28-nov-2026): CSS plano propio, todo bajo .fx (no depende del build de Vite). Subir ?v= en cada cambio. --}}
-<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261204b">
+<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261210a">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
 @endpush
 
@@ -1002,6 +1018,20 @@
                 document.querySelectorAll('.fx [data-extra-stop]').forEach(function (s) { s.hidden = !expand; });
                 moreBtn.setAttribute('aria-expanded', String(expand));
                 moreBtn.textContent = expand ? labels.less : labels.full;
+                if (!expand && moreBtn.getBoundingClientRect().top < 0) moreBtn.scrollIntoView({ block: 'center' });
+            });
+        }
+
+        // ── Leer la descripción completa: muestra solo la continuación; el botón queda al final ──
+        var sumBtn = $('summaryMore');
+        if (sumBtn) {
+            sumBtn.addEventListener('click', function () {
+                var rest = $('summaryRest');
+                var expand = sumBtn.getAttribute('aria-expanded') === 'false';
+                rest.hidden = !expand;
+                sumBtn.setAttribute('aria-expanded', String(expand));
+                sumBtn.textContent = expand ? sumBtn.dataset.less : sumBtn.dataset.more;
+                if (!expand && sumBtn.getBoundingClientRect().top < 0) sumBtn.scrollIntoView({ block: 'center' });
             });
         }
 
@@ -1187,10 +1217,8 @@
                 <h2 id="why">{{ __('ficha.why_title') }}</h2>
                 @if ($summaryLead !== '')<p>{!! $rich($summaryLead) !!}</p>@endif
                 @if ($summaryFull !== '')
-                <details class="summary-more">
-                    <summary>{{ __('ficha.read_full') }}</summary>
-                    <div>{!! $rich($summaryFull) !!}</div>
-                </details>
+                <p id="summaryRest" hidden>{!! $rich($summaryFull) !!}</p>
+                <button type="button" class="summary-more-btn" id="summaryMore" aria-controls="summaryRest" aria-expanded="false" data-more="{{ __('ficha.read_full') }}" data-less="{{ __('ficha.read_less') }}">{{ __('ficha.read_full') }}</button>
                 @endif
                 @if (count($stops) > 0 || count($faqs) > 0)
                 <nav class="jump-links" aria-label="{{ __('ficha_final.jump_aria') }}">
@@ -1342,9 +1370,6 @@
             @endif
             @foreach ([array_slice($stops, 0, 4), array_slice($stops, 4)] as $gi => $group)
             @if (count($group) > 0)
-            @if ($gi === 1)
-            <div class="itinerary-footer"><button type="button" class="text-toggle" id="moreStops" aria-controls="extraStops" aria-expanded="false">{{ __('ficha_final.itinerary.full') }}</button></div>
-            @endif
             <ol class="timeline" @if ($gi === 1) id="extraStops" start="5" hidden data-extra-stop @else id="timeline" @endif>
                 @foreach ($group as $st)
                 @php
@@ -1367,6 +1392,9 @@
                 </li>
                 @endforeach
             </ol>
+            @if ($gi === 1)
+            <div class="itinerary-footer"><button type="button" class="text-toggle" id="moreStops" aria-controls="extraStops" aria-expanded="false">{{ __('ficha_final.itinerary.full') }}</button></div>
+            @endif
             @endif
             @endforeach
         </section>

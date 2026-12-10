@@ -19,6 +19,7 @@ return [
 
     'why_title' => 'Por que reservar este passeio?',
     'read_full' => 'Ler a descrição completa',
+    'read_less' => 'Ler menos',
     'fact_pickup' => 'Busca incluída',
 
     'price_label' => 'Preço por pessoa',

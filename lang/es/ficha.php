@@ -21,6 +21,7 @@ return [
 
     'why_title' => '¿Por qué reservar este tour?',
     'read_full' => 'Leer la descripción completa',
+    'read_less' => 'Leer menos',
     'fact_pickup' => 'Recojo incluido',
 
     'price_label' => 'Precio por persona',

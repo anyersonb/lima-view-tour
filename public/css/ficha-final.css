@@ -738,3 +738,7 @@ body:has(.fx){background:#f7f2e9}
 body:has(.flatpickr-calendar.open) .fx #fi-add { visibility: hidden; }
 /* Lote 2 · P3: el header fijo tambien se compensa para que no se corra al abrir el cajon */
 html.fi-modal .site-header { padding-right: var(--lvt-sbw, 0px); }
+/* 10-dic: "Leer la descripción completa" muestra solo la continuación; el botón queda al final del texto */
+.fx .summary #summaryRest{margin-top:10px}
+.fx .summary-more-btn{display:flex;align-items:center;min-height:44px;margin-top:6px;padding:0;border:0;background:none;cursor:pointer;font:inherit;font-size:14px;font-weight:700;color:#245d45}
+.fx .summary-more-btn:focus-visible{outline:2px solid #195b48;outline-offset:3px}

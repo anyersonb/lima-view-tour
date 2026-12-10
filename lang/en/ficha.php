@@ -19,6 +19,7 @@ return [
 
     'why_title' => 'Why book this tour?',
     'read_full' => 'Read the full description',
+    'read_less' => 'Read less',
     'fact_pickup' => 'Pickup included',
 
     'price_label' => 'Price per person',
