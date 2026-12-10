@@ -351,7 +351,7 @@
 
 @push('head')
 {{-- Ficha final (28-nov-2026): CSS plano propio, todo bajo .fx (no depende del build de Vite). Subir ?v= en cada cambio. --}}
-<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261210c">
+<link rel="stylesheet" href="{{ asset('css/ficha-final.css') }}?v=20261210f">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
 @endpush
 
@@ -1401,7 +1401,9 @@
         @endif
 
         @php $showNotes = ($f['notes'] ?? '') !== '' && $pk === null; $recs = array_values($f['recommendations'] ?? []); @endphp
-        @if (count($incs) > 0 || count($excs) > 0 || $showNotes || count($recs) > 0)
+        {{-- Columna lateral (escritorio): cada tarjeta mide lo que su contenido; en móvil sigue el mismo orden. --}}
+        <div class="content-side">
+        @if (count($incs) > 0 || count($excs) > 0 || $showNotes)
         <section class="section" id="incluye" aria-labelledby="fi-inc">
             <h2 id="fi-inc">{{ __('ficha_final.includes.title') }}</h2>
             @if (count($incs) > 0 || count($excs) > 0)
@@ -1423,12 +1425,13 @@
             </div>
             @endif
             @if ($showNotes)<div class="notes">{!! $rich($f['notes']) !!}</div>@endif
-            @if (count($recs) > 0)
-            <details class="recs">
-                <summary>{{ __('ficha_final.includes.recommendations') }}</summary>
-                <ul>@foreach ($recs as $rec)<li>{{ $rec }}</li>@endforeach</ul>
-            </details>
-            @endif
+        </section>
+        @endif
+
+        @if (count($recs) > 0)
+        <section class="section" id="recomendaciones" aria-labelledby="fi-recs">
+            <h2 id="fi-recs">{{ __('ficha_final.includes.recommendations') }}</h2>
+            <ul class="recs-list">@foreach ($recs as $rec)<li>{{ $rec }}</li>@endforeach</ul>
         </section>
         @endif
 
@@ -1454,6 +1457,7 @@
             @endif
         </section>
         @endif
+        </div>{{-- /content-side --}}
 
         {{-- Comparativa (opcional, administrable) --}}
         @if ($comparison)

@@ -737,3 +737,10 @@ html.fi-modal .site-header { padding-right: var(--lvt-sbw, 0px); }
 .fx .summary #summaryRest{margin-top:10px}
 .fx .summary-more-btn{display:flex;align-items:center;min-height:44px;margin-top:6px;padding:0;border:0;background:none;cursor:pointer;font:inherit;font-size:14px;font-weight:700;color:#245d45}
 .fx .summary-more-btn:focus-visible{outline:2px solid #195b48;outline-offset:3px}
+/* 10-dic: columna lateral apilada (Incluye, Recomendaciones, Recojo) con altura según contenido; Recomendaciones en tarjeta propia */
+.fx .content-side{min-width:0;align-self:start;display:flex;flex-direction:column}
+.fx .content-left>#itinerario{align-self:start}
+.fx #recomendaciones .recs-list{list-style:disc;margin:8px 0 0;padding-left:20px;line-height:1.55;font-size:14px;color:#3e5649}
+.fx #recomendaciones .recs-list li+li{margin-top:4px}
+.fx .content-side{gap:16px}.fx .content-side>.section{margin:0}
+@media(min-width:950px){.fx #itinerario{grid-row:auto}.fx .content-left>.section{align-self:start}.fx .content-side{gap:18px}}
