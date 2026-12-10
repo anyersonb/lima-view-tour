@@ -253,11 +253,6 @@
 .fx #recojo{background:#f5fafc;border-color:#dfe9ed}
 .fx #recojo .text-toggle{color:#1f5574}
 .fx #itinerario .stop-num{background:#dcebdd;color:#24503a}
-.fx .stop-type[data-tone="photo"]{background:#f9e9cc;color:#674008}
-.fx .stop-type[data-tone="outside"]{background:#f2ebf6;color:#55327a}
-.fx .stop-type[data-tone="walk"]{background:#eaf4f8;color:#214f6c}
-.fx .stop-type[data-tone="entry"]{background:#e3f1e6;color:#19563d}
-.fx .stop-type[data-tone="transfer"]{background:#edf0f8;color:#334b73}
 .fx #incluye .included{background:#edf6ee;border-color:#d7e7d9}
 .fx #incluye .excluded{background:#fffdfa;border-color:#e9e0d2;color:var(--ink)}
 .fx #incluye .excluded h3,.fx #incluye .excluded .cross{color:#8c4435}
