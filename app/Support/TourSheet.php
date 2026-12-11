@@ -77,8 +77,8 @@ class TourSheet
             ],
             'urls' => [
                 'page' => $pageUrl,
-                'dates' => $pageUrl.'#seccion-reserva',
-                'dates_desktop' => $pageUrl.'#seccion-reserva-desktop',
+                'dates' => $pageUrl.'#reserva',
+                'dates_desktop' => $pageUrl.'#reserva',
                 'whatsapp' => self::whatsappUrl(__('ui.sheet_whatsapp_text', ['tour' => $title], $locale)),
             ],
             // Flujo "Reservar" desde la ventana: elegir fecha + adultos -> POST cart.store -> ir a cart_url.

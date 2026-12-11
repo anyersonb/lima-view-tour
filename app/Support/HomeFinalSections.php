@@ -344,8 +344,8 @@ class HomeFinalSections
             'sheet_url' => route('api.tours.sheet', ['locale' => $locale, 'slug' => $t->slugFor($locale)]),
             'url' => $url,
             // En la ficha hay dos selectores de fecha (móvil y escritorio) con id distinto.
-            'dates_url' => $url.'#seccion-reserva',
-            'dates_url_desktop' => $url.'#seccion-reserva-desktop',
+            'dates_url' => $url.'#reserva',
+            'dates_url_desktop' => $url.'#reserva',
             'image' => $t->cover_url,
             'badge' => $badge !== '' ? $badge : null,
             'rating' => $t->reviewSummary(),
