@@ -559,14 +559,14 @@
                     @endif
                     <div class="fh-dcard__body">
                         @if (filled($d['eyebrow'] ?? null))<span class="fh-dcard__badge">{{ $d['eyebrow'] }}</span>@endif
-                        <h3 class="fh-dcard__title"><a href="{{ $d['url'] }}" class="fh-dcard__link" data-find>{{ $d['name'] }}</a></h3>
+                        <h3 class="fh-dcard__title"><a href="{{ $d['url'] }}" class="fh-dcard__link">{{ $d['name'] }}</a></h3>
                         @if (filled($d['description'] ?? null))<p class="fh-dcard__desc">{{ $d['description'] }}</p>@endif
                         @if (filled($d['places'] ?? null))<p class="fh-dcard__places">{{ $d['places'] }}</p>@endif
                         @if ($di === 0)
-                            <a href="{{ $d['url'] }}" class="fh-dcard__cta fh-dcard__cta--gold" data-find>{{ $L('Ver tours en', 'View tours in', 'Ver tours em') }} {{ $d['name'] }}
+                            <a href="{{ $d['url'] }}" class="fh-dcard__cta fh-dcard__cta--gold">{{ $L('Ver tours en', 'View tours in', 'Ver tours em') }} {{ $d['name'] }}
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8"/></svg></a>
                         @else
-                            <a href="{{ $d['url'] }}" class="fh-dcard__cta" data-find><u>{{ $L('Ver tours en', 'View tours in', 'Ver tours em') }} {{ $d['name'] }}</u>
+                            <a href="{{ $d['url'] }}" class="fh-dcard__cta"><u>{{ $L('Ver tours en', 'View tours in', 'Ver tours em') }} {{ $d['name'] }}</u>
                                 <i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8"/></svg></i></a>
                         @endif
                     </div>
@@ -1009,7 +1009,7 @@
     <link rel="preload" as="font" type="font/woff2" href="{{ asset('fonts/raleway-italic.woff2') }}" crossorigin>
 @endpush
 @push('scripts')
-    <script src="{{ asset('js/home-sheets.js') }}?v=20261204a" defer></script>
+    <script src="{{ asset('js/home-sheets.js') }}?v=20261210a" defer></script>
 @endpush
 
 @endsection

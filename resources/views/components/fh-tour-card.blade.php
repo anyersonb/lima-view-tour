@@ -88,11 +88,12 @@
         @if ($stars)
             <p class="fh-card__rate">
                 <span class="fh-stars" role="img" aria-label="{{ number_format((float) $p['rating']['rating'], 1) }} / 5">@for ($i = 1; $i <= 5; $i++)<svg viewBox="0 0 24 24" aria-hidden="true" class="{{ $i <= $stars ? 'on' : 'off' }}"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6L2.5 9.4l6.6-.8L12 2.5z" fill="currentColor"/></svg>@endfor</span>
-                <a href="{{ ($p['url'] ?? '#') }}#resenas" class="fh-card__opin">{{ $L('Ver opiniones', 'See reviews', 'Ver opiniões') }} <span aria-hidden="true">›</span></a>
+                @php $rc = (int) $p['rating']['count']; @endphp
+                <a href="{{ ($p['url'] ?? '#') }}#resenas" class="fh-card__opin"><b class="fh-card__score">{{ number_format((float) $p['rating']['rating'], 1) }}</b> ({{ $rc }} {{ $rc === 1 ? $L('opinión', 'review', 'opinião') : $L('opiniones', 'reviews', 'opiniões') }})</a>
             </p>
         @else
-            {{-- Sin reseñas reales: se reserva la fila (sin inventar rating) para que las cards del grid queden alineadas. --}}
-            <p class="fh-card__rate fh-card__rate--empty" aria-hidden="true"></p>
+            {{-- Sin reseñas reales: no se inventa nota; la fila invita a opinar (pedido cliente 10-dic: "se ve muy vacío"). --}}
+            <p class="fh-card__rate fh-card__rate--empty"><a href="{{ ($p['url'] ?? '#') }}#resenas" class="fh-card__opin">{{ $L('Sé el primero en opinar', 'Be the first to review', 'Seja o primeiro a opinar') }} <span aria-hidden="true">›</span></a></p>
         @endif
 
         @if (count($chips) || $accent)

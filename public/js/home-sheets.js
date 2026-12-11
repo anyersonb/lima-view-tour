@@ -745,14 +745,7 @@
       if (Object.keys(params).length) { e.preventDefault(); show(viewResults({ mode: mode, params: params, label: label }), find); return; }
     }
 
-    var cardEl = t.closest('[data-sheet-url]');
-    if (cardEl) {
-      var link = t.closest('a[href],button');
-      if (link && cardEl.contains(link) && !link.classList.contains('fh-card__opin')) {
-        e.preventDefault();
-        show(viewTour(cardEl.getAttribute('data-sheet-url'), false), link);
-      }
-    }
+    // 10-dic (pedido cliente): las tarjetas de tour y la experiencia estrella ya NO abren ventana; el enlace lleva a la ficha.
   });
 
   /* ---------- formularios ---------- */

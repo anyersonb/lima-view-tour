@@ -1315,3 +1315,7 @@ html.fh-sh-lock, html.fh-sh-lock body { overflow: hidden; }
   .fh-chip svg { width: 18px; height: 18px; }
 }
 @media (min-width: 1024px) and (max-width: 1279px) { .fh-quick { flex-wrap: wrap; } }
+/* 10-dic: tarjetas con nota + cantidad real de opiniones; sin opiniones, invitación a opinar (sin separador) */
+.fh-card__score { color: #153f32; font-weight: 700; margin-right: 3px; }
+.fh-card__rate--empty .fh-card__opin { padding-left: 0; }
+.fh-card__rate--empty .fh-card__opin::before { display: none; }
