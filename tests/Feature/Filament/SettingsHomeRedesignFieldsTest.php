@@ -35,7 +35,7 @@ class SettingsHomeRedesignFieldsTest extends TestCase
             'home_star_tour_id', 'home_star_title_es', 'home_star_lead_en', 'home_star_milestones_pt',
             'home_compare_tour_a', 'home_compare_tour_b', 'home_compare_intro_es',
             'stats_rating_source_es', 'stats_rating_source_en', 'stats_rating_source_pt',
-            'legal_cancellation_summary_es', 'legal_cancellation_summary_en', 'legal_cancellation_summary_pt', 'home_score_tripadvisor', 'home_score_viator', 'home_score_getyourguide', 'home_cta_eyebrow_es', 'home_cta_title_en', 'home_cta_sub_pt',
+            'legal_cancellation_summary_es', 'legal_cancellation_summary_en', 'legal_cancellation_summary_pt', 'home_cta_eyebrow_es', 'home_cta_title_en',
         ] as $field) {
             $c->assertFormFieldExists($field);
         }
@@ -100,20 +100,17 @@ class SettingsHomeRedesignFieldsTest extends TestCase
         $this->assertNull(HomeSections::compare());
     }
 
-    public function test_cta_y_puntuaciones_se_guardan_y_el_titulo_rechaza_codigo_ajeno(): void
+    public function test_cta_se_guarda_y_el_titulo_rechaza_codigo_ajeno(): void
     {
         $this->actingAs($this->admin());
 
         Livewire::test(Settings::class)
             ->fillForm([
-                'home_score_viator' => '4.8',
                 'home_cta_title_es' => 'El Perú <span class="lvt-accent">te espera</span>',
-                'home_cta_sub_es' => 'Reserva ya',
             ])
             ->call('save')
             ->assertHasNoFormErrors();
-        $this->assertSame('4.8', Setting::get('home_score_viator'));
-        $this->assertSame('Reserva ya', Setting::get('home_cta_sub_es'));
+        $this->assertSame('El Perú <span class="lvt-accent">te espera</span>', Setting::get('home_cta_title_es'));
 
         Livewire::test(Settings::class)
             ->fillForm(['home_cta_title_es' => 'Hola <script>alert(1)</script>'])

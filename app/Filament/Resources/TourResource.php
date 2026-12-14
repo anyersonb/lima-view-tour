@@ -120,7 +120,6 @@ class TourResource extends Resource
                                             }
                                         })
                                         ->helperText('Hora de Lima (24 h). Si se deja vacío se usa '.\App\Support\BookingCalendar::defaultDepartureTime().' para calcular la antelación.'),
-                                    Forms\Components\TextInput::make('return_time')->label('Hora retorno')->placeholder('10:30 PM'),
                                     Forms\Components\TextInput::make('max_capacity')->numeric()->label('Capacidad máxima'),
                                 ]),
                                 Forms\Components\Section::make('Precios y oferta')
@@ -172,11 +171,6 @@ class TourResource extends Resource
                                         ->helperText('Si lo dejas vacío, en la web en inglés se muestra el texto en español.'),
                                     Forms\Components\TextInput::make('badge_text_pt')->label('Texto del badge (Portugués)')->placeholder('VAGAS LIMITADAS')
                                         ->helperText('Si lo dejas vacío, en la web en portugués se muestra el texto en español.'),
-                                    Forms\Components\Select::make('badge_type')->label('Tipo de badge')->options([
-                                        'warn' => 'Naranja (advertencia)',
-                                        'error' => 'Rojo (urgencia)',
-                                        'success' => 'Verde (éxito)',
-                                    ]),
                                 ]),
                                 Forms\Components\Section::make('Tarjeta del tour en el Inicio')
                                     ->description('Opcional. Cómo se ve este tour en la tarjeta de "Elige tu experiencia" del Inicio. Si dejas un campo vacío, la tarjeta usa lo de siempre (el título del tour, sus datos y su región). La página del tour no cambia.')
@@ -224,40 +218,21 @@ class TourResource extends Resource
                                         )),
                                     ]),
                                 Forms\Components\Grid::make(3)->schema([
-                                    Forms\Components\TextInput::make('rating')->numeric()->step(0.1)->minValue(0)->maxValue(5)->default(0)
-                                        ->dehydrateStateUsing(fn ($state) => ($state === null || $state === '') ? 0 : $state)
-                                        ->label('Calificación (interna)')
-                                        ->helperText('Opcional (0 = sin nota). Ya no se muestra en el sitio: las tarjetas y la ficha usan solo las reseñas reales.'),
-                                    Forms\Components\TextInput::make('reviews_count')->numeric()->default(0)->label('# reseñas'),
-                                    Forms\Components\TextInput::make('order')->numeric()->default(0)->label('Orden'),
-                                    Forms\Components\TextInput::make('featured_order')
-                                        ->numeric()
-                                        ->minValue(1)
-                                        ->nullable()
-                                        ->label('Orden en "Más Comprados"')
-                                        ->helperText('Posición manual en la sección "Tours más Comprados" del home (1 = primero). Vacío = se ordena solo por número de reservas. Aplica a tours con "Destacado" activo.'),
+                                    Forms\Components\TextInput::make('order')->numeric()->default(0)->label('Orden en el listado')
+                                        ->helperText('Número menor = aparece antes en la lista de Tours.'),
                                 ]),
                                 Forms\Components\Grid::make(2)->schema([
                                     Forms\Components\Toggle::make('is_published')->label('Publicado')->default(true),
-                                    Forms\Components\Toggle::make('is_featured')->label('Destacado'),
+                                    Forms\Components\Toggle::make('is_featured')->label('Destacado')
+                                        ->helperText('Tiene prioridad cuando la web elige tours sola en el Inicio y activa el sello "Más reservado" de la ficha. Para decidir qué tours salen en el Inicio, usa Configuración → Home → "Tours destacados".'),
                                     Forms\Components\Toggle::make('show_best_seller')
                                         ->label('Sello "Más reservado" de la ficha')
                                         ->helperText('Muestra u oculta el sello de más reservado en la página del tour (solo si el tour está Destacado).')
                                         ->default(true),
-                                    Forms\Components\Toggle::make('show_most_sold')
-                                        ->label('Badge "Más vendido"')
-                                        ->visible(fn () => \App\Support\TourFlags::has('show_most_sold'))
-                                        ->helperText('Muestra el badge "Más vendido" en las tarjetas del home. Apagado por defecto: solo sale en los tours que lo marques.')
-                                        ->default(false),
                                     Forms\Components\Toggle::make('show_in_day_trips')
                                         ->label('Mostrar en "Tours de un día desde Lima"')
                                         ->visible(fn () => \App\Support\TourFlags::has('show_in_day_trips'))
-                                        ->helperText('Si marcas al menos un tour, en esa sección del home se muestran SOLO los marcados. Si no marcas ninguno, se muestran automáticamente tours de Lima que no estén en «Más vendidos».')
-                                        ->default(false),
-                                    Forms\Components\Toggle::make('show_top_rated')
-                                        ->label('Badge "Mejor valorado"')
-                                        ->visible(fn () => \App\Support\TourFlags::has('show_top_rated'))
-                                        ->helperText('Muestra el badge "Mejor valorado" en las tarjetas del tour. Apagado por defecto: actívalo solo en los tours que lo merecen.')
+                                        ->helperText('Si marcas al menos un tour, en esa sección de la página Tours se muestran SOLO los marcados. Si no marcas ninguno, se muestran automáticamente tours de Lima que no estén marcados como Destacado.')
                                         ->default(false),
                                     Forms\Components\Toggle::make('show_offer_badge')
                                         ->label('Badge "Oferta especial"')
@@ -490,11 +465,10 @@ class TourResource extends Resource
                                     ->helperText(ImageOptimizer::UPLOAD_HELP)
                                     ->label('Galería'),
 
-                                Forms\Components\Section::make('SEO — Imagen y keywords (global, sin idioma)')
-                                    ->description('El título/descripción SEO ahora viven por idioma en cada pestaña de idioma (bloque "SEO — [idioma]"). Aquí solo queda lo que se comparte entre los 3 idiomas.')
+                                Forms\Components\Section::make('SEO — Imagen para redes (global, sin idioma)')
+                                    ->description('El título/descripción SEO ahora viven por idioma en cada pestaña de idioma (bloque "SEO — [idioma]"). Aquí solo queda la imagen que se comparte entre los 3 idiomas.')
                                     ->collapsible()
                                     ->schema([
-                                        Forms\Components\TagsInput::make('seo_keywords')->label('Keywords'),
                                         Forms\Components\FileUpload::make('seo_image')
                                             ->image()
                                             ->disk('public')
@@ -746,9 +720,6 @@ class TourResource extends Resource
                         ? 'OFERTA ESPECIAL -'.round((1 - (float) $record->price / (float) $record->price_before) * 100).'%'
                         : 'Sin oferta'
                     ),
-                Tables\Columns\TextColumn::make('rating')
-                    ->numeric(decimalPlaces: 1)->sortable()
-                    ->label('★'),
                 Tables\Columns\IconColumn::make('is_featured')
                     ->boolean()
                     ->label('Destacado'),
@@ -758,12 +729,6 @@ class TourResource extends Resource
                 Tables\Columns\TextColumn::make('order')
                     ->sortable()
                     ->label('#'),
-                Tables\Columns\TextInputColumn::make('featured_order')
-                    ->type('number')
-                    ->rules(['nullable', 'integer', 'min:1'])
-                    ->sortable()
-                    ->label('# Más Comprados')
-                    ->tooltip('Posición en "Más Comprados" del home: 1 = primero, 2 = segundo… Deja vacío para que se ordene solo por número de reservas.'),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('region_id')

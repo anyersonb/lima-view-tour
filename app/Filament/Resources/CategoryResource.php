@@ -50,8 +50,6 @@ class CategoryResource extends Resource
                 Forms\Components\Textarea::make('description_pt')
                     ->label('Descrição (Português)')
                     ->columnSpanFull(),
-                Forms\Components\TextInput::make('icon')->label('Ícono')
-                    ->maxLength(255),
                 Forms\Components\Toggle::make('is_active')
                     ->required(),
                 Forms\Components\TextInput::make('order')
@@ -73,9 +71,6 @@ class CategoryResource extends Resource
                     ->searchable(),
                 Tables\Columns\TextColumn::make('name_en')
                     ->label('Nombre (EN)')
-                    ->searchable(),
-                Tables\Columns\TextColumn::make('icon')
-                    ->label('Ícono')
                     ->searchable(),
                 Tables\Columns\IconColumn::make('is_active')
                     ->label('Activo')

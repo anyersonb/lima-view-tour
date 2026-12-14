@@ -45,12 +45,6 @@ class Settings extends Page implements HasForms
      * visual (iconPath, img, deco...) no se precarga: la vista lo hereda por posición.
      */
     protected const HOME_REPEATER_FORM_FIELDS = [
-        'home_destinos' => [],
-        'home_why_items' => [],
-        'home_tour_type_tabs' => ['id'],
-        'home_footer_features' => [],
-        'home_exp_tours' => ['slug'],
-        'home_reco_items' => ['icon'],
         'home_faqs' => [],
         'home_choose_items' => [],
     ];
@@ -160,8 +154,6 @@ class Settings extends Page implements HasForms
                 Tabs::make('settings')->columnSpanFull()->tabs([
                     Tabs\Tab::make('General')->icon('heroicon-o-globe-alt')->schema([
                         TextInput::make('site_name')->label('Nombre del sitio'),
-                        TextInput::make('site_tagline_es')->label('Tagline (ES)'),
-                        TextInput::make('site_tagline_en')->label('Tagline (EN)'),
                         Textarea::make('site_description_es')->rows(2)->label('Descripción (ES)'),
                         Textarea::make('site_description_en')->rows(2)->label('Descripción (EN)'),
                         TextInput::make('related_tours_subtitle_es')->label('Ficha del tour: subtítulo de "Más experiencias" (ES)')->maxLength(200)
@@ -172,7 +164,6 @@ class Settings extends Page implements HasForms
                     Tabs\Tab::make('Contacto')->icon('heroicon-o-phone')->schema([
                         TextInput::make('contact_email')->email(),
                         TextInput::make('contact_phone')->label('Teléfono principal'),
-                        TextInput::make('contact_phone_secondary')->label('Teléfono secundario'),
                         TextInput::make('whatsapp')->label('WhatsApp (sin +)')->placeholder('51935542384'),
                         TextInput::make('contact_address_es')->label('Dirección (ES)'),
                         TextInput::make('contact_address_en')->label('Dirección (EN)'),
@@ -352,10 +343,10 @@ class Settings extends Page implements HasForms
                         // Un solo lugar para cambiar cada imagen del home. Los
                         // FileUpload son de nivel superior (dentro de Repeater no
                         // persisten en esta página). Vacío = imagen por defecto.
-                        // Nota: las fotos de las tarjetas de tours ("Más Comprados",
-                        // "Ofertas", etc.) se editan en cada Tour → pestaña Imágenes.
-                        \Filament\Forms\Components\Section::make('🖼️ Imágenes del Home')
-                            ->description('Aquí cambias TODAS las imágenes editables del home: hero, destinos, tipos de tour y experiencias. Cada foto se optimiza a WebP automáticamente. Vacío = imagen por defecto.')
+                        // Nota: las fotos de las tarjetas de tours se editan en cada
+                        // Tour → pestaña Imágenes; las de los destinos, en Regiones.
+                        \Filament\Forms\Components\Section::make('🖼️ Imagen principal del Home')
+                            ->description('Foto de fondo del banner superior. Se optimiza a WebP automáticamente. Vacío = imagen por defecto. (Las fotos de las tarjetas de tours se cambian en cada Tour; las de los destinos, en Regiones.)')
                             ->collapsible()
                             ->schema([
                                 \Filament\Forms\Components\Fieldset::make('Hero (banner superior)')
@@ -368,26 +359,6 @@ class Settings extends Page implements HasForms
                                             ->helperText('Dejar vacío para usar la imagen por defecto (Machu Picchu). Máx. 1920px.')
                                             ->columnSpanFull(),
                                     ])->columns(1),
-                                \Filament\Forms\Components\Fieldset::make('Ciudades más visitadas (Destinos)')
-                                    ->schema([
-                                        FileUpload::make('home_destino_img_1')->fetchFileInformation(false)->label('1 · Tours en Cusco')->image()->disk('media')->directory('home')->saveUploadedFileUsing(\App\Support\ImageOptimizer::saver('home', 1400, disk: 'media', deletePrevious: true)),
-                                        FileUpload::make('home_destino_img_2')->fetchFileInformation(false)->label('2 · Tours en Lima')->image()->disk('media')->directory('home')->saveUploadedFileUsing(\App\Support\ImageOptimizer::saver('home', 1400, disk: 'media', deletePrevious: true)),
-                                        FileUpload::make('home_destino_img_3')->fetchFileInformation(false)->label('3 · Tours en Ica')->image()->disk('media')->directory('home')->saveUploadedFileUsing(\App\Support\ImageOptimizer::saver('home', 1400, disk: 'media', deletePrevious: true)),
-                                    ])->columns(3),
-                                \Filament\Forms\Components\Fieldset::make('¿Qué tipo de tour estás buscando?')
-                                    ->schema([
-                                        FileUpload::make('home_tourtype_img_1')->fetchFileInformation(false)->label('1 · Tours Culturales')->image()->disk('media')->directory('home')->saveUploadedFileUsing(\App\Support\ImageOptimizer::saver('home', 1400, disk: 'media', deletePrevious: true)),
-                                        FileUpload::make('home_tourtype_img_2')->fetchFileInformation(false)->label('2 · Tours de Aventura')->image()->disk('media')->directory('home')->saveUploadedFileUsing(\App\Support\ImageOptimizer::saver('home', 1400, disk: 'media', deletePrevious: true)),
-                                        FileUpload::make('home_tourtype_img_3')->fetchFileInformation(false)->label('3 · Experiencias Culinarias')->image()->disk('media')->directory('home')->saveUploadedFileUsing(\App\Support\ImageOptimizer::saver('home', 1400, disk: 'media', deletePrevious: true)),
-                                        FileUpload::make('home_tourtype_img_4')->fetchFileInformation(false)->label('4 · Otras experiencias')->image()->disk('media')->directory('home')->saveUploadedFileUsing(\App\Support\ImageOptimizer::saver('home', 1400, disk: 'media', deletePrevious: true)),
-                                    ])->columns(2),
-                                \Filament\Forms\Components\Fieldset::make('Descubre experiencias únicas')
-                                    ->schema([
-                                        FileUpload::make('home_exp_img_1')->fetchFileInformation(false)->label('1 · Experiencia')->image()->disk('media')->directory('home')->saveUploadedFileUsing(\App\Support\ImageOptimizer::saver('home', 1400, disk: 'media', deletePrevious: true)),
-                                        FileUpload::make('home_exp_img_2')->fetchFileInformation(false)->label('2 · Experiencia')->image()->disk('media')->directory('home')->saveUploadedFileUsing(\App\Support\ImageOptimizer::saver('home', 1400, disk: 'media', deletePrevious: true)),
-                                        FileUpload::make('home_exp_img_3')->fetchFileInformation(false)->label('3 · Experiencia')->image()->disk('media')->directory('home')->saveUploadedFileUsing(\App\Support\ImageOptimizer::saver('home', 1400, disk: 'media', deletePrevious: true)),
-                                        FileUpload::make('home_exp_img_4')->fetchFileInformation(false)->label('4 · Experiencia')->image()->disk('media')->directory('home')->saveUploadedFileUsing(\App\Support\ImageOptimizer::saver('home', 1400, disk: 'media', deletePrevious: true)),
-                                    ])->columns(2),
                             ]),
 
                         // ── Hero (títulos) ────────────────────────────────────
@@ -422,8 +393,8 @@ class Settings extends Page implements HasForms
                             ]),
 
                         // ── Stats ─────────────────────────────────────────────
-                        \Filament\Forms\Components\Section::make('Cifras de confianza (4 indicadores)')
-                            ->description('Los 4 números que salen debajo del banner del home. Escribe SOLO datos reales y verificables. Si dejas un valor VACÍO, ese indicador no se muestra en la web (no hay valores por defecto). Las etiquetas son únicas (sin idioma); si dejas una vacía se usa el texto estándar traducido.')
+                        \Filament\Forms\Components\Section::make('Cifras de confianza (3 indicadores)')
+                            ->description('Los 3 números de la franja de confianza del home (valoración, viajeros y años de experiencia). Escribe SOLO datos reales y verificables. Si dejas un valor VACÍO, ese indicador no se muestra en la web (no hay valores por defecto). Las etiquetas son únicas (sin idioma); si dejas una vacía se usa el texto estándar traducido.')
                             ->collapsible()
                             ->columns(2)
                             ->schema([
@@ -467,15 +438,6 @@ class Settings extends Page implements HasForms
                                 TextInput::make('home_stat_years_label')
                                     ->label('Años de experiencia — Etiqueta')
                                     ->placeholder('Años de experiencia')
-                                    ->maxLength(40),
-                                TextInput::make('stats_tours')
-                                    ->label('Tours — Valor')
-                                    ->placeholder('Ej.: +50')
-                                    ->maxLength(20)
-                                    ->helperText('Vacío = no se muestra.'),
-                                TextInput::make('home_stat_tours_label')
-                                    ->label('Tours — Etiqueta')
-                                    ->placeholder('Tours únicos')
                                     ->maxLength(40),
                             ]),
 
@@ -583,10 +545,16 @@ class Settings extends Page implements HasForms
 
                         // ── Tours destacados de la home ───────────────────────
                         \Filament\Forms\Components\Section::make('Tours destacados de la home ("Elige tu experiencia")')
-                            ->description('Los hasta 4 tours que salen en la primera tarjetera de la home. Se muestran en el orden de esta lista (arrastra para reordenar).')
+                            ->description('Elige hasta 4 tours, arrástralos para ordenarlos. Si la dejas vacía, la web elige uno por destino.')
                             ->collapsible()
-                            ->collapsed()
+                            ->columns(3)
                             ->schema([
+                                TextInput::make('home_sec_featured_eyebrow_es')->label('Texto pequeño superior (ES)')->placeholder('Tours para enamorarte de Perú'),
+                                TextInput::make('home_sec_featured_eyebrow_en')->label('Texto pequeño superior (EN)')->placeholder('Tours to fall in love with Peru'),
+                                TextInput::make('home_sec_featured_eyebrow_pt')->label('Texto pequeño superior (PT)')->placeholder('Tours para se apaixonar pelo Peru'),
+                                TextInput::make('home_sec_featured_title_es')->label('Título de la sección (ES)')->placeholder('Elige tu experiencia.'),
+                                TextInput::make('home_sec_featured_title_en')->label('Título de la sección (EN)')->placeholder('Choose your experience.'),
+                                TextInput::make('home_sec_featured_title_pt')->label('Título de la sección (PT)')->placeholder('Escolha sua experiência.'),
                                 Repeater::make('home_featured_tours')
                                     ->label('Tours destacados de la home')
                                     ->schema([
@@ -602,7 +570,7 @@ class Settings extends Page implements HasForms
                                     ->reorderable()
                                     ->addActionLabel('Añadir tour')
                                     ->itemLabel(fn (array $state): ?string => isset($state['tour_id']) && is_numeric($state['tour_id']) ? (static::publishedTourOptions()[(int) $state['tour_id']] ?? null) : null)
-                                    ->helperText('Elige hasta 4 tours; se muestran en este orden. Si lo dejas vacío, se eligen automáticamente uno por destino (Lima, Ica/Paracas, Nazca y Cusco/Machu Picchu). Solo aparecen tours publicados.')
+                                    ->helperText('Elige hasta 4 tours, arrástralos para ordenarlos. Si la dejas vacía, la web elige uno por destino (Lima, Ica/Paracas, Nazca y Cusco/Machu Picchu). Solo aparecen tours publicados.')
                                     ->columnSpanFull(),
                             ]),
 
@@ -676,7 +644,7 @@ class Settings extends Page implements HasForms
                             ]),
 
                         // ── Comparador ────────────────────────────────────────
-                        \Filament\Forms\Components\Section::make('⚖️ Comparador "¿X o Y?" (dentro de "Cómo elegir tu tour")')
+                        \Filament\Forms\Components\Section::make('⚖️ Comparador "¿X o Y?" (página Tours, dentro de "Cómo elegir tu tour")')
                             ->description('Compara dos tours lado a lado (precio, duración, categoría, foto). Los datos salen de cada tour. Si no eliges los dos tours, el comparador NO se muestra.')
                             ->collapsible()
                             ->collapsed()
@@ -709,21 +677,6 @@ class Settings extends Page implements HasForms
                                     ->helperText('Opcional. Vacío = se usa la de español.'),
                             ]),
 
-// ── Puntuaciones por plataforma ───────────────────────
-                        \Filament\Forms\Components\Section::make('Puntuación en cada plataforma')
-                            ->description('Notas que salen en la franja "Recomendado y verificado en". Escribe SOLO la nota real que ves hoy en cada plataforma. Si dejas una vacía, esa plataforma muestra su logo sin nota.')
-                            ->collapsible()
-                            ->collapsed()
-                            ->columns(3)
-                            ->schema([
-                                TextInput::make('home_score_tripadvisor')->label('Tripadvisor')->placeholder('Ej.: 4.9')->maxLength(8)
-                                    ->helperText('Vacío = sin nota.'),
-                                TextInput::make('home_score_viator')->label('Viator')->placeholder('Ej.: 4.8')->maxLength(8)
-                                    ->helperText('Vacío = sin nota.'),
-                                TextInput::make('home_score_getyourguide')->label('GetYourGuide')->placeholder('Ej.: 4.9')->maxLength(8)
-                                    ->helperText('Vacío = sin nota.'),
-                            ]),
-
                         // ── CTA final "El Perú te espera" ─────────────────────
                         \Filament\Forms\Components\Section::make('Cierre del home: "El Perú te espera"')
                             ->description('Bloque final con el botón de reservar. Si dejas un texto vacío se usa el texto estándar (ya traducido a los 3 idiomas).')
@@ -744,27 +697,12 @@ class Settings extends Page implements HasForms
                                                 $fail('Solo se permite resaltar con <span class="lvt-accent">texto</span>. Quita cualquier otro código.');
                                             }
                                         }]),
-                                    TextInput::make("home_cta_sub_{$l}")->label("Subtítulo ({$n})")->maxLength(200)
-                                        ->helperText('Una frase que invita a reservar.'),
                                 ], ['es', 'en', 'pt'], ['Español', 'English', 'Português'])
                             )),
 
-                        // ── Sección "Más Comprados" ───────────────────────────
-                        \Filament\Forms\Components\Section::make('Sección "Tours en Perú más vendidos"')
-                            ->collapsible()
-                            ->columns(2)
-                            ->schema([
-                                TextInput::make('home_sec_featured_eyebrow_es')->label('Eyebrow (ES)')->placeholder('NUESTROS TOURS'),
-                                TextInput::make('home_sec_featured_eyebrow_en')->label('Eyebrow (EN)')->placeholder('OUR TOURS'),
-                                TextInput::make('home_sec_featured_eyebrow_pt')->label('Eyebrow (PT)')->placeholder('NOSSOS TOURS'),
-                                TextInput::make('home_sec_featured_title_es')->label('Título (ES)')->placeholder('Tours en Perú más vendidos'),
-                                TextInput::make('home_sec_featured_title_en')->label('Título (EN)')->placeholder('Best-selling tours in Peru'),
-                                TextInput::make('home_sec_featured_title_pt')->label('Título (PT)')->placeholder('Tours no Peru mais vendidos'),
-                            ]),
-
                         // ── Sección "Tours en Lima, Ica y Cusco" ─────────────
-                        \Filament\Forms\Components\Section::make('Sección "Tours de un día desde Lima"')
-                            ->description('Los tours se eligen en cada tour con el interruptor "Mostrar en Tours de un día desde Lima".')
+                        \Filament\Forms\Components\Section::make('Página "Tours": sección "Tours de un día desde Lima"')
+                            ->description('Se muestra en la página general de Tours (no en el Inicio). Los tours se eligen en cada tour con el interruptor "Mostrar en Tours de un día desde Lima".')
                             ->collapsible()
                             ->columns(3)
                             ->schema([
@@ -813,109 +751,30 @@ class Settings extends Page implements HasForms
                             ]),
 
                         // ── Sección 3: Más Visitados ────────────────────────────────
-                        \Filament\Forms\Components\Section::make('Sección "Más Visitados" (Destinos)')
+                        \Filament\Forms\Components\Section::make('Título de "Tours por destino" (Inicio)')
+                            ->description('Título de la sección de destinos (Lima, Ica, Cusco…). Vacío = título estándar. Las fotos y textos de cada destino se editan en Regiones.')
                             ->collapsible()->collapsed()
                             ->columns(3)
                             ->schema([
-                                TextInput::make('home_sec_destinos_eyebrow_es')->label('Eyebrow (ES)')->placeholder('MÁS VISITADOS'),
-                                TextInput::make('home_sec_destinos_eyebrow_en')->label('Eyebrow (EN)')->placeholder('MOST VISITED'),
-                                TextInput::make('home_sec_destinos_eyebrow_pt')->label('Eyebrow (PT)')->placeholder('MAIS VISITADOS'),
                                 TextInput::make('home_sec_destinos_title_es')->label('Título (ES)')->placeholder('Tours por destino en Perú: Lima, Ica, Nazca y Cusco')->columnSpanFull(),
                                 TextInput::make('home_sec_destinos_title_en')->label('Título (EN)')->placeholder('Tours by destination in Peru: Lima, Ica, Nazca and Cusco')->columnSpanFull(),
                                 TextInput::make('home_sec_destinos_title_pt')->label('Título (PT)')->placeholder('Tours por destino no Peru: Lima, Ica, Nazca e Cusco')->columnSpanFull(),
-                                TextInput::make('home_destinos_footer_es')->label('Cierre sección (ES)')->placeholder('Experiencias auténticas, memorias inolvidables. Viaja con')->columnSpanFull(),
-                                TextInput::make('home_destinos_footer_en')->label('Cierre sección (EN)')->placeholder('Authentic experiences, unforgettable memories. Travel with')->columnSpanFull(),
-                                TextInput::make('home_destinos_footer_pt')->label('Cierre sección (PT)')->placeholder('Experiências autênticas, memórias inesquecíveis. Viaje com')->columnSpanFull(),
-                            ]),
-
-                        // ── Repeater: Destinos ──────────────────────────────────────
-                        \Filament\Forms\Components\Section::make('Destinos (cards con imagen)')
-                            ->collapsible()->collapsed()
-                            ->schema([
-                                Repeater::make('home_destinos')
-                                    ->label('Destinos')
-                                    ->helperText('Estos son los textos que se ven hoy en la web. Edítalos aquí; si borras un elemento, desaparece de la web.')
-                                    ->deleteAction(fn (\Filament\Forms\Components\Actions\Action $action) => $action->requiresConfirmation()->modalHeading('¿Borrar este elemento?')->modalDescription('Desaparecerá de la web cuando pulses «Guardar».')->modalSubmitActionLabel('Sí, borrar'))
-                                    ->schema([
-                                        TextInput::make('title_es')->label('Título (ES)')->required(),
-                                        TextInput::make('title_en')->label('Título (EN)'),
-                                        TextInput::make('title_pt')->label('Título (PT)'),
-                                        TextInput::make('badge_es')->label('Badge (ES)'),
-                                        TextInput::make('badge_en')->label('Badge (EN)'),
-                                        TextInput::make('badge_pt')->label('Badge (PT)'),
-                                        Textarea::make('desc_es')->label('Descripción (ES)')->rows(2)->columnSpanFull(),
-                                        Textarea::make('desc_en')->label('Descripción (EN)')->rows(2)->columnSpanFull(),
-                                        Textarea::make('desc_pt')->label('Descripción (PT)')->rows(2)->columnSpanFull(),
-                                        \Filament\Forms\Components\Placeholder::make('img_note')
-                                            ->label('Imagen')
-                                            ->content('La imagen de cada tarjeta se sube en la sección "Imágenes de las tarjetas del Home" (más abajo), por posición.')
-                                            ->columnSpanFull(),
-                                    ])
-                                    ->columns(3)
-                                    ->collapsible()
-                                    ->itemLabel(fn (array $state): ?string => $state['title_es'] ?? null)
-                                    ->addActionLabel('+ Agregar destino')
-                                    ->columnSpanFull(),
                             ]),
 
                         // ── Sección 4: Por qué elegirnos ─────────────────────────────
-                        \Filament\Forms\Components\Section::make('Sección "¿Por qué elegirnos?"')
+                        \Filament\Forms\Components\Section::make('Franja de confianza: título pequeño')
+                            ->description('Texto pequeño que encabeza la franja de confianza del Inicio (también lo lee Google). Vacío = texto estándar.')
                             ->collapsible()->collapsed()
                             ->columns(3)
                             ->schema([
-                                TextInput::make('home_sec_why_eyebrow_es')->label('Eyebrow (ES)')->placeholder('VIAJA CON CONFIANZA'),
-                                TextInput::make('home_sec_why_eyebrow_en')->label('Eyebrow (EN)')->placeholder('TRAVEL WITH CONFIDENCE'),
-                                TextInput::make('home_sec_why_eyebrow_pt')->label('Eyebrow (PT)')->placeholder('VIAJE COM CONFIANÇA'),
                                 TextInput::make('home_sec_why_title_es')->label('Título (ES)')->placeholder('¿Por qué reservar tus tours en Perú con Lima View Tours?')->columnSpanFull(),
                                 TextInput::make('home_sec_why_title_en')->label('Título (EN)')->placeholder('Why book your Peru tours with Lima View Tours?')->columnSpanFull(),
                                 TextInput::make('home_sec_why_title_pt')->label('Título (PT)')->placeholder('Por que reservar seus tours no Peru com a Lima View Tours?')->columnSpanFull(),
-                                TextInput::make('home_sec_why_subtitle_es')->label('Subtítulo (ES)')->placeholder('Más que un tour, te ofrecemos<br>experiencias inolvidables.')->columnSpanFull(),
-                                TextInput::make('home_sec_why_subtitle_en')->label('Subtítulo (EN)')->placeholder('More than a tour, we offer you<br>unforgettable experiences.')->columnSpanFull(),
-                                TextInput::make('home_sec_why_subtitle_pt')->label('Subtítulo (PT)')->placeholder('Mais que um tour, oferecemos<br>experiências inesquecíveis.')->columnSpanFull(),
-                                TextInput::make('home_trust_banner_es')->label('Banner confianza (ES)')->placeholder('Reserva fácil, segura y<br><strong class="font-bold text-orange-500">100% garantizada</strong>')->columnSpanFull(),
-                                TextInput::make('home_trust_banner_en')->label('Banner confianza (EN)')->placeholder('Easy, secure and<br><strong class="font-bold text-orange-500">100% guaranteed</strong> booking')->columnSpanFull(),
-                                TextInput::make('home_trust_banner_pt')->label('Banner confianza (PT)')->placeholder('Reserva fácil, segura e<br><strong class="font-bold text-orange-500">100% garantida</strong>')->columnSpanFull(),
-                            ]),
-
-                        // ── Repeater: ¿Por qué elegirnos? items ─────────────────────
-                        \Filament\Forms\Components\Section::make('Razones "¿Por qué elegirnos?" (lista)')
-                            ->collapsible()->collapsed()
-                            ->schema([
-                                Repeater::make('home_why_items')
-                                    ->label('Razones')
-                                    ->helperText('Estos son los textos que se ven hoy en la web. Edítalos aquí; si borras un elemento, desaparece de la web.')
-                                    ->deleteAction(fn (\Filament\Forms\Components\Actions\Action $action) => $action->requiresConfirmation()->modalHeading('¿Borrar este elemento?')->modalDescription('Desaparecerá de la web cuando pulses «Guardar».')->modalSubmitActionLabel('Sí, borrar'))
-                                    ->schema([
-                                        TextInput::make('title_es')->label('Título (ES)')->required(),
-                                        TextInput::make('title_en')->label('Título (EN)'),
-                                        TextInput::make('title_pt')->label('Título (PT)'),
-                                        Textarea::make('desc_es')->label('Descripción (ES)')->rows(2)->columnSpanFull(),
-                                        Textarea::make('desc_en')->label('Descripción (EN)')->rows(2)->columnSpanFull(),
-                                        Textarea::make('desc_pt')->label('Descripción (PT)')->rows(2)->columnSpanFull(),
-                                    ])
-                                    ->columns(3)
-                                    ->collapsible()
-                                    ->itemLabel(fn (array $state): ?string => $state['title_es'] ?? null)
-                                    ->addActionLabel('+ Agregar razón')
-                                    ->columnSpanFull(),
-                            ]),
-
-                        // ── Sección 5: ¿Qué tipo de tour? ────────────────────────────
-                        \Filament\Forms\Components\Section::make('Sección "Tipos de tours en Perú"')
-                            ->collapsible()->collapsed()
-                            ->columns(3)
-                            ->schema([
-                                TextInput::make('home_sec_types_eyebrow_es')->label('Eyebrow (ES)')->placeholder('CATEGORÍAS'),
-                                TextInput::make('home_sec_types_eyebrow_en')->label('Eyebrow (EN)')->placeholder('CATEGORIES'),
-                                TextInput::make('home_sec_types_eyebrow_pt')->label('Eyebrow (PT)')->placeholder('CATEGORIAS'),
-                                TextInput::make('home_sec_types_title_es')->label('Título (ES)')->placeholder('Tipos de tours en Perú')->columnSpanFull(),
-                                TextInput::make('home_sec_types_title_en')->label('Título (EN)')->placeholder('Types of tours in Peru')->columnSpanFull(),
-                                TextInput::make('home_sec_types_title_pt')->label('Título (PT)')->placeholder('Tipos de tours no Peru')->columnSpanFull(),
                             ]),
 
                         // ── Sección 5B: Cómo elegir tu tour en Perú ─────────────────
-                        \Filament\Forms\Components\Section::make('Sección "Cómo elegir tu tour en Perú"')
-                            ->description('Guía rápida que aparece debajo de "Tipos de tours". Dejar vacío para usar los textos por defecto.')
+                        \Filament\Forms\Components\Section::make('Página "Tours": sección "Cómo elegir tu tour en Perú"')
+                            ->description('Guía rápida que aparece al final de la página general de Tours (no en el Inicio). Dejar vacío para usar los textos por defecto.')
                             ->collapsible()->collapsed()
                             ->columns(3)
                             ->schema([
@@ -947,141 +806,33 @@ class Settings extends Page implements HasForms
                                     ->columnSpanFull(),
                             ]),
 
-                        // ── Repeater: Tour Type Tabs ─────────────────────────────────
-                        \Filament\Forms\Components\Section::make('Tabs de tipo de tour')
-                            ->collapsible()->collapsed()
-                            ->schema([
-                                Repeater::make('home_tour_type_tabs')
-                                    ->label('Tipos de tour')
-                                    ->helperText('Estos son los textos que se ven hoy en la web. Edítalos aquí; si borras un elemento, desaparece de la web. El ID de cada tipo no se debe cambiar.')
-                                    ->deleteAction(fn (\Filament\Forms\Components\Actions\Action $action) => $action->requiresConfirmation()->modalHeading('¿Borrar este elemento?')->modalDescription('Desaparecerá de la web cuando pulses «Guardar».')->modalSubmitActionLabel('Sí, borrar'))
-                                    ->schema([
-                                        TextInput::make('id')->label('ID (único, sin espacios)')->placeholder('cult')->required(),
-                                        TextInput::make('label_es')->label('Label tab (ES)')->required(),
-                                        TextInput::make('label_en')->label('Label tab (EN)'),
-                                        TextInput::make('label_pt')->label('Label tab (PT)'),
-                                        TextInput::make('title_es')->label('Título panel (ES)'),
-                                        TextInput::make('title_en')->label('Título panel (EN)'),
-                                        TextInput::make('title_pt')->label('Título panel (PT)'),
-                                        \Filament\Forms\Components\Placeholder::make('img_note')
-                                            ->label('Imagen')
-                                            ->content('La imagen se sube en la sección "Imágenes de las tarjetas del Home" (más abajo), por posición.')
-                                            ->columnSpanFull(),
-                                        TextInput::make('eyebrow_es')->label('Eyebrow (ES)'),
-                                        TextInput::make('eyebrow_en')->label('Eyebrow (EN)'),
-                                        TextInput::make('eyebrow_pt')->label('Eyebrow (PT)'),
-                                        Textarea::make('desc_es')->label('Descripción (ES)')->rows(2)->columnSpanFull(),
-                                        Textarea::make('desc_en')->label('Descripción (EN)')->rows(2)->columnSpanFull(),
-                                        Textarea::make('desc_pt')->label('Descripción (PT)')->rows(2)->columnSpanFull(),
-                                        TextInput::make('price')->label('Precio desde (USD)')->numeric()->helperText('Opcional. Si lo dejas vacío no se muestra ningún precio en esa pestaña.'),
-                                    ])
-                                    ->columns(3)
-                                    ->collapsible()
-                                    ->itemLabel(fn (array $state): ?string => ($state['label_es'] ?? null))
-                                    ->addActionLabel('+ Agregar tipo')
-                                    ->columnSpanFull(),
-                            ]),
-
-                        // ── Repeater: Footer features ────────────────────────────────
-                        \Filament\Forms\Components\Section::make('Features del footer de sección "¿Qué tipo de tour?"')
-                            ->collapsible()->collapsed()
-                            ->schema([
-                                Repeater::make('home_footer_features')
-                                    ->label('Features (4 íconos en fila)')
-                                    ->helperText('Estos son los textos que se ven hoy en la web. Edítalos aquí; si borras un elemento, desaparece de la web.')
-                                    ->deleteAction(fn (\Filament\Forms\Components\Actions\Action $action) => $action->requiresConfirmation()->modalHeading('¿Borrar este elemento?')->modalDescription('Desaparecerá de la web cuando pulses «Guardar».')->modalSubmitActionLabel('Sí, borrar'))
-                                    ->schema([
-                                        TextInput::make('label_es')->label('Etiqueta (ES)')->required(),
-                                        TextInput::make('label_en')->label('Etiqueta (EN)'),
-                                        TextInput::make('label_pt')->label('Etiqueta (PT)'),
-                                    ])
-                                    ->columns(3)
-                                    ->collapsible()
-                                    ->itemLabel(fn (array $state): ?string => $state['label_es'] ?? null)
-                                    ->addActionLabel('+ Agregar feature')
-                                    ->columnSpanFull(),
-                            ]),
-
-                        // ── Sección 6: Experiencias ───────────────────────────────────
-                        \Filament\Forms\Components\Section::make('Sección "Descubre experiencias únicas"')
-                            ->collapsible()->collapsed()
-                            ->columns(3)
-                            ->schema([
-                                TextInput::make('home_sec_exp_eyebrow_es')->label('Eyebrow (ES)')->placeholder('EXPERIENCIAS'),
-                                TextInput::make('home_sec_exp_eyebrow_en')->label('Eyebrow (EN)')->placeholder('EXPERIENCES'),
-                                TextInput::make('home_sec_exp_eyebrow_pt')->label('Eyebrow (PT)')->placeholder('EXPERIÊNCIAS'),
-                                TextInput::make('home_sec_exp_title_es')->label('Título (ES)')->placeholder('Descubre experiencias únicas')->columnSpanFull(),
-                                TextInput::make('home_sec_exp_title_en')->label('Título (EN)')->placeholder('Discover unique experiences')->columnSpanFull(),
-                                TextInput::make('home_sec_exp_title_pt')->label('Título (PT)')->placeholder('Descubra experiências únicas')->columnSpanFull(),
-                                TextInput::make('home_swipe_hint_es')->label('Hint deslizar (ES)')->placeholder('Desliza para ver más tours')->columnSpanFull(),
-                                TextInput::make('home_swipe_hint_en')->label('Hint deslizar (EN)')->placeholder('Swipe to see more tours')->columnSpanFull(),
-                                TextInput::make('home_swipe_hint_pt')->label('Hint deslizar (PT)')->placeholder('Deslize para ver mais tours')->columnSpanFull(),
-                                TextInput::make('home_swipe_sub_es')->label('Subtexto hint (ES)')->placeholder('Descubre nuestras mejores experiencias')->columnSpanFull(),
-                                TextInput::make('home_swipe_sub_en')->label('Subtexto hint (EN)')->placeholder('Discover our best experiences')->columnSpanFull(),
-                                TextInput::make('home_swipe_sub_pt')->label('Subtexto hint (PT)')->placeholder('Descubra nossas melhores experiências')->columnSpanFull(),
-                            ]),
-
-                        // ── Repeater: Experiencias únicas ────────────────────────────
-                        \Filament\Forms\Components\Section::make('Cards de "Experiencias únicas"')
-                            ->collapsible()->collapsed()
-                            ->schema([
-                                Repeater::make('home_exp_tours')
-                                    ->label('Experiencias')
-                                    ->helperText('Estos son los textos que se ven hoy en la web. Edítalos aquí; si borras un elemento, desaparece de la web.')
-                                    ->deleteAction(fn (\Filament\Forms\Components\Actions\Action $action) => $action->requiresConfirmation()->modalHeading('¿Borrar este elemento?')->modalDescription('Desaparecerá de la web cuando pulses «Guardar».')->modalSubmitActionLabel('Sí, borrar'))
-                                    ->schema([
-                                        TextInput::make('title_es')->label('Título (ES)')->required(),
-                                        TextInput::make('title_en')->label('Título (EN)'),
-                                        TextInput::make('title_pt')->label('Título (PT)'),
-                                        \Filament\Forms\Components\Placeholder::make('img_note')
-                                            ->label('Imagen')
-                                            ->content('La imagen se sube en la sección "Imágenes de las tarjetas del Home" (más abajo), por posición.')
-                                            ->columnSpanFull(),
-                                        TextInput::make('slug')->label('Slug del tour'),
-                                    ])
-                                    ->columns(3)
-                                    ->collapsible()
-                                    ->itemLabel(fn (array $state): ?string => $state['title_es'] ?? null)
-                                    ->addActionLabel('+ Agregar experiencia')
-                                    ->columnSpanFull(),
-                            ]),
-
                         // ── Sección 6B: Opiniones ─────────────────────────────────────
-                        \Filament\Forms\Components\Section::make('Sección "Opiniones de viajeros"')
+                        \Filament\Forms\Components\Section::make('Título de "Opiniones de viajeros" (Inicio)')
                             ->collapsible()->collapsed()
                             ->columns(3)
                             ->schema([
-                                TextInput::make('home_sec_reviews_eyebrow_es')->label('Eyebrow (ES)')->placeholder('OPINIONES REALES'),
-                                TextInput::make('home_sec_reviews_eyebrow_en')->label('Eyebrow (EN)')->placeholder('REAL REVIEWS'),
-                                TextInput::make('home_sec_reviews_eyebrow_pt')->label('Eyebrow (PT)')->placeholder('OPINIÕES REAIS'),
                                 TextInput::make('home_sec_reviews_title_es')->label('Título (ES)')->placeholder('Opiniones de nuestros viajeros')->columnSpanFull(),
                                 TextInput::make('home_sec_reviews_title_en')->label('Título (EN)')->placeholder('Reviews from our travelers')->columnSpanFull(),
                                 TextInput::make('home_sec_reviews_title_pt')->label('Título (PT)')->placeholder('Opiniões dos nossos viajantes')->columnSpanFull(),
-                                TextInput::make('home_sec_reviews_subtitle_es')->label('Subtítulo (ES)')->placeholder('Miles de viajeros han vivido el Perú con nosotros.')->columnSpanFull(),
-                                TextInput::make('home_sec_reviews_subtitle_en')->label('Subtítulo (EN)')->placeholder('Thousands of travelers have experienced Peru with us.')->columnSpanFull(),
-                                TextInput::make('home_sec_reviews_subtitle_pt')->label('Subtítulo (PT)')->placeholder('Milhares de viajantes viveram o Peru conosco.')->columnSpanFull(),
                             ]),
 
                         // ── Sección 7: FAQs ──────────────────────────────────────────
-                        \Filament\Forms\Components\Section::make('Sección "Preguntas frecuentes" (home)')
+                        \Filament\Forms\Components\Section::make('Título de "Preguntas frecuentes" (Inicio)')
                             ->collapsible()->collapsed()
                             ->columns(3)
                             ->schema([
                                 TextInput::make('home_sec_faq_title_es')->label('Título (ES)')->placeholder('Preguntas frecuentes sobre tours en Perú')->columnSpanFull(),
                                 TextInput::make('home_sec_faq_title_en')->label('Título (EN)')->placeholder('Frequently asked questions about tours in Peru')->columnSpanFull(),
                                 TextInput::make('home_sec_faq_title_pt')->label('Título (PT)')->placeholder('Perguntas frequentes sobre tours no Peru')->columnSpanFull(),
-                                TextInput::make('home_sec_faq_subtitle_es')->label('Subtítulo (ES)')->placeholder('Resolvemos las dudas más comunes...')->columnSpanFull(),
-                                TextInput::make('home_sec_faq_subtitle_en')->label('Subtítulo (EN)')->placeholder('We resolve the most common doubts...')->columnSpanFull(),
-                                TextInput::make('home_sec_faq_subtitle_pt')->label('Subtítulo (PT)')->placeholder('Resolvemos as dúvidas mais comuns...')->columnSpanFull(),
                             ]),
 
                         // ── Repeater: FAQs home ──────────────────────────────────────
-                        \Filament\Forms\Components\Section::make('FAQs del acordeón (home) — separadas del AEO')
+                        \Filament\Forms\Components\Section::make('Preguntas frecuentes del Inicio (solo si la pestaña AEO / FAQ está vacía)')
                             ->collapsible()->collapsed()
                             ->schema([
                                 Repeater::make('home_faqs')
                                     ->label('Preguntas frecuentes (home)')
-                                    ->helperText('Estos son los textos que se ven hoy en la web. Edítalos aquí; si borras un elemento, desaparece de la web. Son distintas a las FAQs del tab AEO/FAQ.')
+                                    ->helperText('Solo se usan si la pestaña "AEO / FAQ" no tiene preguntas; si las tiene, el Inicio muestra esas.')
                                     ->deleteAction(fn (\Filament\Forms\Components\Actions\Action $action) => $action->requiresConfirmation()->modalHeading('¿Borrar este elemento?')->modalDescription('Desaparecerá de la web cuando pulses «Guardar».')->modalSubmitActionLabel('Sí, borrar'))
                                     ->schema([
                                         TextInput::make('q_es')->label('Pregunta (ES)')->required()->columnSpanFull(),
@@ -1095,67 +846,6 @@ class Settings extends Page implements HasForms
                                     ->collapsible()
                                     ->itemLabel(fn (array $state): ?string => $state['q_es'] ?? null)
                                     ->addActionLabel('+ Agregar pregunta')
-                                    ->columnSpanFull(),
-                            ]),
-
-                        // ── Sección 8: Verificado y Recomendado ──────────────────────
-                        \Filament\Forms\Components\Section::make('Sección "Verificado y Recomendado"')
-                            ->collapsible()->collapsed()
-                            ->columns(3)
-                            ->schema([
-                                TextInput::make('home_sec_reco_eyebrow_es')->label('Eyebrow pill (ES)')->placeholder('VERIFICADO Y RECOMENDADO POR')->columnSpanFull(),
-                                TextInput::make('home_sec_reco_eyebrow_en')->label('Eyebrow pill (EN)')->placeholder('VERIFIED AND RECOMMENDED BY')->columnSpanFull(),
-                                TextInput::make('home_sec_reco_eyebrow_pt')->label('Eyebrow pill (PT)')->placeholder('VERIFICADO E RECOMENDADO POR')->columnSpanFull(),
-                                TextInput::make('home_reco_intro_es')->label('Intro "Estamos recomendados por" (ES)')->columnSpanFull(),
-                                TextInput::make('home_reco_intro_en')->label('Intro "Estamos recomendados por" (EN)')->columnSpanFull(),
-                                TextInput::make('home_reco_intro_pt')->label('Intro "Estamos recomendados por" (PT)')->columnSpanFull(),
-                                TextInput::make('home_reco_headline_es')->label('Frase destacada (ES) — ya no es encabezado H2')->placeholder('Best Tours in Lima')->columnSpanFull(),
-                                TextInput::make('home_reco_headline_en')->label('Headline (EN)')->placeholder('Best Tours in Lima')->columnSpanFull(),
-                                TextInput::make('home_reco_headline_pt')->label('Headline (PT)')->placeholder('Best Tours in Lima')->columnSpanFull(),
-                                Textarea::make('home_reco_body_es')->rows(2)->label('Cuerpo (ES)')->placeholder('Una de las mejores empresas...')->columnSpanFull(),
-                                Textarea::make('home_reco_body_en')->rows(2)->label('Cuerpo (EN)')->columnSpanFull(),
-                                Textarea::make('home_reco_body_pt')->rows(2)->label('Cuerpo (PT)')->columnSpanFull(),
-                                TextInput::make('home_reco_award_title_es')->label('Premio título (ES)')->placeholder('GANAMOS EL PREMIO<br>DE VERIFICACIÓN')->columnSpanFull(),
-                                TextInput::make('home_reco_award_title_en')->label('Premio título (EN)')->columnSpanFull(),
-                                TextInput::make('home_reco_award_title_pt')->label('Premio título (PT)')->columnSpanFull(),
-                                Textarea::make('home_reco_award_desc_es')->rows(2)->label('Premio descripción (ES)')->placeholder('para los mejores tours...')->columnSpanFull(),
-                                Textarea::make('home_reco_award_desc_en')->rows(2)->label('Premio descripción (EN)')->columnSpanFull(),
-                                Textarea::make('home_reco_award_desc_pt')->rows(2)->label('Premio descripción (PT)')->columnSpanFull(),
-                                TextInput::make('home_sec_why_reco_title_es')->label('H3 "¿Por qué somos recomendados?" (ES)')->placeholder('¿Por qué somos recomendados?')->columnSpanFull(),
-                                TextInput::make('home_sec_why_reco_title_en')->label('H3 "¿Por qué somos recomendados?" (EN)')->columnSpanFull(),
-                                TextInput::make('home_sec_why_reco_title_pt')->label('H3 "¿Por qué somos recomendados?" (PT)')->columnSpanFull(),
-                                TextInput::make('home_sec_verified_in_es')->label('H3 "Recomendado y verificado en" (ES)')->placeholder('Recomendado y verificado en')->columnSpanFull(),
-                                TextInput::make('home_sec_verified_in_en')->label('H3 "Recomendado y verificado en" (EN)')->columnSpanFull(),
-                                TextInput::make('home_sec_verified_in_pt')->label('H3 "Recomendado y verificado en" (PT)')->columnSpanFull(),
-                                Textarea::make('home_reviews_footer_es')->rows(2)->label('Footer reseñas (ES)')->placeholder('Miles de reseñas verificadas...')->columnSpanFull(),
-                                Textarea::make('home_reviews_footer_en')->rows(2)->label('Footer reseñas (EN)')->columnSpanFull(),
-                                Textarea::make('home_reviews_footer_pt')->rows(2)->label('Footer reseñas (PT)')->columnSpanFull(),
-                            ]),
-
-                        // ── Repeater: ¿Por qué somos recomendados? ──────────────────
-                        \Filament\Forms\Components\Section::make('Cards "¿Por qué somos recomendados?"')
-                            ->collapsible()->collapsed()
-                            ->schema([
-                                Repeater::make('home_reco_items')
-                                    ->label('Razones de recomendación')
-                                    ->helperText('Estos son los textos que se ven hoy en la web. Edítalos aquí; si borras un elemento, desaparece de la web.')
-                                    ->deleteAction(fn (\Filament\Forms\Components\Actions\Action $action) => $action->requiresConfirmation()->modalHeading('¿Borrar este elemento?')->modalDescription('Desaparecerá de la web cuando pulses «Guardar».')->modalSubmitActionLabel('Sí, borrar'))
-                                    ->schema([
-                                        TextInput::make('title_es')->label('Título (ES)')->required(),
-                                        TextInput::make('title_en')->label('Título (EN)'),
-                                        TextInput::make('title_pt')->label('Título (PT)'),
-                                        Textarea::make('desc_es')->label('Descripción (ES)')->rows(2)->columnSpanFull(),
-                                        Textarea::make('desc_en')->label('Descripción (EN)')->rows(2)->columnSpanFull(),
-                                        Textarea::make('desc_pt')->label('Descripción (PT)')->rows(2)->columnSpanFull(),
-                                        Select::make('icon')
-                                            ->label('Icono')
-                                            ->options(['shield' => 'Escudo (shield)', 'star' => 'Estrella (star)', 'headset' => 'Auriculares (headset)', 'medal' => 'Medalla (medal)'])
-                                            ->native(false),
-                                    ])
-                                    ->columns(3)
-                                    ->collapsible()
-                                    ->itemLabel(fn (array $state): ?string => $state['title_es'] ?? null)
-                                    ->addActionLabel('+ Agregar razón')
                                     ->columnSpanFull(),
                             ]),
                     ]),
@@ -1244,26 +934,6 @@ class Settings extends Page implements HasForms
                         Toggle::make('tripadvisor_reviews_enabled')
                             ->label('Activar traída de reseñas de Tripadvisor')
                             ->helperText('Requiere Tripadvisor API Key y Location ID configurados.'),
-
-                        \Filament\Forms\Components\Section::make('Tarjetas de reseñas (rating y nº)')
-                            ->description('Rating y número de reseñas mostrados en las tarjetas de Google/Tripadvisor de cada tour. Los enlaces "Ver en Google/Tripadvisor" se configuran en la pestaña "Redes sociales".')
-                            ->collapsible()
-                            ->schema([
-                                TextInput::make('reviews_google_rating')
-                                    ->label('Google — Rating (ej. 4.9)')
-                                    ->helperText('Se muestra en la tarjeta de Google de la página de cada tour.'),
-                                TextInput::make('reviews_google_count')
-                                    ->label('Google — Nº de reseñas (ej. 123)')
-                                    ->numeric()
-                                    ->helperText('Cantidad de reseñas mostrada junto al rating de Google.'),
-                                TextInput::make('reviews_tripadvisor_rating')
-                                    ->label('Tripadvisor — Rating (ej. 4.6)')
-                                    ->helperText('Se muestra en la tarjeta de Tripadvisor de la página de cada tour.'),
-                                TextInput::make('reviews_tripadvisor_count')
-                                    ->label('Tripadvisor — Nº de reseñas (ej. 8)')
-                                    ->numeric()
-                                    ->helperText('Cantidad de reseñas mostrada junto al rating de Tripadvisor.'),
-                            ]),
 
                         \Filament\Forms\Components\Section::make('Sello "Recomendado en Tripadvisor"')
                             ->description('Dato manual mientras la API Terra de Tripadvisor no tiene key aprobada. Si dejas el % vacío, el sello NO se muestra en el sitio — no hay ningún valor por defecto.')

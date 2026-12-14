@@ -44,17 +44,13 @@ class HomeRepeaterDefaultsTest extends TestCase
             $this->assertArrayNotHasKey('iconPath', $items[$i]);
         }
 
-        foreach (['home_destinos' => 3, 'home_why_items' => 5, 'home_tour_type_tabs' => 4,
-            'home_footer_features' => 4, 'home_exp_tours' => 4, 'home_reco_items' => 4, 'home_faqs' => 6] as $key => $count) {
+        // Limpieza del panel (14-dic-2026): solo quedan en el formulario los repeaters que la web lee.
+        foreach (['home_faqs' => 6] as $key => $count) {
             $this->assertCount($count, $component->get('data.' . $key), $key);
         }
-
-        $tabs = array_values($component->get('data.home_tour_type_tabs'));
-        $this->assertSame('cult', $tabs[0]['id']);
-        $this->assertArrayNotHasKey('img', $tabs[0]);
-        $exp = array_values($component->get('data.home_exp_tours'));
-        $this->assertArrayNotHasKey('img', $exp[0]);
-        $this->assertSame('excursion-dia-completo-lima', $exp[0]['slug']);
+        foreach (['home_destinos', 'home_why_items', 'home_tour_type_tabs', 'home_footer_features', 'home_exp_tours', 'home_reco_items'] as $key) {
+            $component->assertFormFieldDoesNotExist($key);
+        }
     }
 
     public function test_guardar_sin_cambios_deja_la_web_igual_que_los_defaults(): void

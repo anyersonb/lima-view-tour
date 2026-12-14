@@ -26,6 +26,15 @@ class OfferResource extends Resource
     protected static ?string $pluralModelLabel = 'Ofertas';
     protected static ?int $navigationSort = 5;
 
+    /**
+     * Oculto del menú: las ofertas ya no se muestran en ninguna parte de la web
+     * (el Inicio nuevo no tiene esa sección). Los datos y el recurso se conservan.
+     */
+    public static function shouldRegisterNavigation(): bool
+    {
+        return false;
+    }
+
     public static function form(Form $form): Form
     {
         return $form
