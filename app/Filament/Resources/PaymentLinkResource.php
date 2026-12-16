@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\PaymentLinkResource\Pages;
 use App\Models\PaymentLink;
+use App\Services\CulqiReconciliationService;
 use App\Models\Tour;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -181,15 +182,7 @@ class PaymentLinkResource extends Resource
                             ->content(fn (?PaymentLink $record) => $record?->code),
                         Forms\Components\Placeholder::make('status_display')
                             ->label('Estado')
-                            ->content(fn (?PaymentLink $record) => match ($record?->status) {
-                                'pending' => 'Pendiente',
-                                'paid' => 'Pagado',
-                                'expired' => 'Vencido',
-                                'cancelled' => 'Anulado',
-                                'refunded' => 'Reembolsado',
-                                'denied' => 'Rechazado',
-                                default => $record?->status,
-                            }),
+                            ->content(fn (?PaymentLink $record) => PaymentLink::STATUS_LABELS[$record?->status] ?? $record?->status),
                         // Item 6 (docs/payment-links/QA.md, hallazgo ALTO):
                         // el único respaldo manual de "conseguir la URL
                         // completa" cuando el copiado con un clic falla (o
@@ -312,19 +305,14 @@ class PaymentLinkResource extends Resource
                 Tables\Columns\TextColumn::make('status')
                     ->label('Estado')
                     ->badge()
-                    ->formatStateUsing(fn (string $state) => match ($state) {
-                        'pending' => 'Pendiente',
-                        'paid' => 'Pagado',
-                        'expired' => 'Vencido',
-                        'cancelled' => 'Anulado',
-                        'refunded' => 'Reembolsado',
-                        'denied' => 'Rechazado',
-                        default => $state,
-                    })
+                    ->formatStateUsing(fn (string $state) => PaymentLink::STATUS_LABELS[$state] ?? $state)
+                    ->tooltip(fn (PaymentLink $record) => $record->status === PaymentLink::VERIFYING
+                        ? 'El cliente intentó pagar y Culqi no respondió. Lo estamos buscando: no le pidas que pague otra vez.'
+                        : null)
                     ->color(fn (string $state) => match ($state) {
                         'paid' => 'success',
-                        'cancelled', 'denied' => 'danger',
-                        'expired', 'refunded' => 'gray',
+                        'cancelled', 'denied', PaymentLink::VERIFYING => 'danger',
+                        'expired', 'refunded', PaymentLink::BOOKING_DELETED => 'gray',
                         default => 'warning',
                     }),
                 Tables\Columns\TextColumn::make('purpose')
@@ -363,14 +351,7 @@ class PaymentLinkResource extends Resource
             ->filters([
                 Tables\Filters\SelectFilter::make('status')
                     ->label('Estado')
-                    ->options([
-                        'pending' => 'Pendiente',
-                        'paid' => 'Pagado',
-                        'expired' => 'Vencido',
-                        'cancelled' => 'Anulado',
-                        'refunded' => 'Reembolsado',
-                        'denied' => 'Rechazado',
-                    ])
+                    ->options(PaymentLink::STATUS_LABELS)
                     ->multiple(),
                 // Cada reserva sin pagar genera su propio link automático: este filtro separa los que
                 // crea el operador a mano ("Cobro suelto") de los de una reserva.
@@ -382,6 +363,41 @@ class PaymentLinkResource extends Resource
                     ]),
             ])
             ->actions([
+                // Cobro con respuesta perdida: se resuelve solo (cron), pero el operador puede no esperar.
+                Tables\Actions\Action::make('check_culqi')
+                    ->label('Revisar cobro en Culqi')
+                    ->icon('heroicon-o-magnifying-glass')
+                    ->color('warning')
+                    ->visible(fn (PaymentLink $record) => $record->status === PaymentLink::VERIFYING)
+                    ->action(function (PaymentLink $record): void {
+                        $result = app(CulqiReconciliationService::class)->reconcileLink($record);
+
+                        $n = match ($result) {
+                            CulqiReconciliationService::CHARGED => Notification::make()->success()
+                                ->title('El cliente SÍ pagó')->body('Encontramos el cobro en Culqi y quedó registrado.'),
+                            CulqiReconciliationService::NO_CHARGE => Notification::make()->success()
+                                ->title('No hubo cobro')->body('El link vuelve a funcionar: el cliente ya puede pagar.'),
+                            default => Notification::make()->warning()
+                                ->title('Todavía no hay respuesta segura')->body('El cobro aún no aparece en Culqi, pero es pronto para descartarlo. Vuelve a intentarlo en unos minutos.'),
+                        };
+                        $n->send();
+                    }),
+                Tables\Actions\Action::make('release')
+                    ->label('No hubo cobro: volver a activar')
+                    ->icon('heroicon-o-lock-open')
+                    ->color('gray')
+                    ->requiresConfirmation()
+                    ->modalHeading('¿Seguro que no se cobró?')
+                    ->modalDescription(fn (PaymentLink $record) => 'Antes de confirmar, entra a tu panel de Culqi y busca un cobro de US$'.number_format((float) $record->amount, 2)
+                        .($record->buyer_email ? ' de '.$record->buyer_email : '').'. Si existe, NO actives el link: el cliente pagaría dos veces.')
+                    ->modalSubmitActionLabel('Ya lo revisé, no hubo cobro')
+                    // No durante un cobro que todavía puede estar en curso.
+                    ->visible(fn (PaymentLink $record) => $record->status === PaymentLink::VERIFYING
+                        && $record->updated_at?->lt(now()->subMinutes(CulqiReconciliationService::IN_FLIGHT_MINUTES)))
+                    ->action(function (PaymentLink $record): void {
+                        app(CulqiReconciliationService::class)->releaseLink($record, 'manual');
+                        Notification::make()->success()->title('Link activo otra vez')->send();
+                    }),
                 Tables\Actions\Action::make('cancel')
                     ->label('Anular')
                     ->icon('heroicon-o-x-circle')
