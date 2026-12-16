@@ -659,4 +659,18 @@ class PendingBookingPayLinkTest extends TestCase
     {
         $this->assertSame(3, config('cart.payment_reminder.days_before'));
     }
+
+    public function test_an_unusable_link_tells_the_customer_how_to_get_a_new_one(): void
+    {
+        $booking = $this->laterBooking();
+        $link = $this->service()->ensureLink($booking);
+        $booking->update(['status' => 'cancelled']);
+
+        foreach (['es', 'en', 'pt'] as $lang) {
+            $this->get('/pagar/'.$link->code.'?lang='.$lang)
+                ->assertOk()
+                ->assertSee(__('payment_links.not_available', [], $lang))
+                ->assertSee('data-wa-location="link-pago"', false);
+        }
+    }
 }

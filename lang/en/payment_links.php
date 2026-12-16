@@ -20,7 +20,7 @@ return [
     'expired' => 'This payment link has expired. If you need a new one, please contact us.',
 
     'not_available_title' => 'Link not available',
-    'not_available' => 'This payment link is no longer available.',
+    'not_available' => 'This link no longer works because the booking changed or was cancelled. Message us and we will send you the updated link.',
 
     'processing_wait' => 'Your payment is being processed. Please wait a few seconds and do not close this page.',
 

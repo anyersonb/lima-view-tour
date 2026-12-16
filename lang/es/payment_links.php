@@ -20,7 +20,7 @@ return [
     'expired' => 'Este enlace de pago venció. Si necesitas uno nuevo, contáctanos.',
 
     'not_available_title' => 'Enlace no disponible',
-    'not_available' => 'Este enlace de pago ya no está disponible.',
+    'not_available' => 'Este enlace ya no sirve porque la reserva cambió o se canceló. Escríbenos y te enviamos el enlace actualizado.',
 
     'processing_wait' => 'Tu pago se está procesando. Por favor espera unos segundos y no cierres esta página.',
 

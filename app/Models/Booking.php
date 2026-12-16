@@ -236,6 +236,15 @@ class Booking extends Model
     }
 
     /**
+     * Lo que el cliente todavía debe, para MOSTRAR en el panel (US$). Las reservas a mano
+     * guardan balance_due = 0 aunque no hayan pagado nada: ahí se muestra lo que cobraría su link.
+     */
+    public function outstandingAmount(): float
+    {
+        return $this->isPendingPayable() ? $this->payableCents() / 100 : (float) ($this->balance_due ?? 0);
+    }
+
+    /**
      * Instante límite del link de pago ligado a esta reserva:
      * - partial, o pending con plan later/deposit (lo que publican las condiciones):
      *   48 h antes de la salida;

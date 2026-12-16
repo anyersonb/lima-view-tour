@@ -98,4 +98,23 @@ class BookingPayLinkActionTest extends TestCase
             ->assertTableActionVisible('payLinkWhatsapp', $with)
             ->assertTableActionHidden('payLinkWhatsapp', $without);
     }
+
+    public function test_the_list_shows_what_an_unpaid_operator_booking_owes(): void
+    {
+        $manual = $this->pending(['balance_due' => 0, 'amount_paid' => 0]);
+        $paid = Booking::factory()->paid()->create(['balance_due' => 0]);
+
+        $this->list()
+            ->assertTableColumnStateSet('balance_due', 200.0, $manual)
+            ->assertTableColumnStateSet('balance_due', 0.0, $paid);
+    }
+
+    public function test_the_edit_form_shows_what_an_unpaid_operator_booking_owes(): void
+    {
+        $manual = $this->pending(['balance_due' => 0, 'amount_paid' => 0]);
+        $this->list();
+
+        Livewire::test(\App\Filament\Resources\BookingResource\Pages\EditBooking::class, ['record' => $manual->getRouteKey()])
+            ->assertFormSet(['balance_due' => '200.00']);
+    }
 }

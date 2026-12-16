@@ -84,9 +84,16 @@
                         @default {{ __('payment_links.not_available') }}
                     @endswitch
                 </p>
-                <a href="{{ route('home', ['locale' => $locale]) }}" class="btn--primary mt-6 inline-block">
-                    {{ __('ui.explore_tours') }}
-                </a>
+                @if ($reason !== 'already_paid')
+                    @php $waNumber = preg_replace('/\D/', '', (string) (\App\Models\Setting::get('whatsapp') ?: '51925886725')); @endphp
+                    <a href="https://wa.me/{{ $waNumber }}?text={{ rawurlencode(__('checkout_ui.help_wa_text')) }}" target="_blank" rel="noopener noreferrer"
+                       class="btn--primary mt-6 inline-block" data-wa-location="link-pago">WhatsApp</a>
+                    <p class="mt-4"><a href="{{ route('home', ['locale' => $locale]) }}" class="text-sm text-teal-800 underline">{{ __('ui.explore_tours') }}</a></p>
+                @else
+                    <a href="{{ route('home', ['locale' => $locale]) }}" class="btn--primary mt-6 inline-block">
+                        {{ __('ui.explore_tours') }}
+                    </a>
+                @endif
             </div>
         @else
             <div class="bg-white rounded-2xl p-6 md:p-8 shadow-sm">

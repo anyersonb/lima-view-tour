@@ -17,6 +17,8 @@
         'balance' => __('checkout_payment.thanks_balance_paid'),
         default => __('checkout.thank_you_subtitle'),
     };
+    // Con pago pendiente, "Pagar ahora" es el único botón sólido.
+    $hasPayLinks = ! empty($payLinks) && $payLinks->isNotEmpty();
     $waNumber = preg_replace('/\D/', '', (string) (\App\Models\Setting::get('whatsapp') ?: '51925886725'));
 @endphp
 
@@ -99,7 +101,7 @@
                 </div>
             @endif
 
-            @if (! empty($payLinks) && $payLinks->isNotEmpty())
+            @if ($hasPayLinks)
                 {{-- Reserva sin pagar: acción principal = pagar ahora con su link (uno por reserva si hay varias). --}}
                 @php $multiPay = $payLinks->count() > 1; @endphp
                 <div class="co-actions" data-pay-links>
@@ -118,13 +120,13 @@
             @if (! empty($trackingUrl))
                 {{-- Seguimiento permanente de la compra (27-nov-2026): sobrevive a la sesión y al cambio de dispositivo. --}}
                 <div class="co-actions">
-                    <a href="{{ $trackingUrl }}" class="co-btn" data-tracking-link>{{ __('tracking.thanks_button') }}</a>
+                    <a href="{{ $trackingUrl }}" class="co-btn{{ $hasPayLinks ? ' co-btn--ghost' : '' }}" data-tracking-link>{{ __('tracking.thanks_button') }}</a>
                     <button type="button" class="co-btn co-btn--ghost" data-tk-copy="{{ $trackingUrl }}" data-tk-copied="{{ __('tracking.thanks_copied') }}">{{ __('tracking.thanks_copy') }}</button>
                 </div>
             @endif
 
             <div class="co-actions">
-                <a href="{{ route('tours.index', ['locale' => $locale]) }}" class="co-btn">{{ __('checkout_ui.thanks_back_tours') }}</a>
+                <a href="{{ route('tours.index', ['locale' => $locale]) }}" class="co-btn{{ $hasPayLinks ? ' co-btn--ghost' : '' }}">{{ __('checkout_ui.thanks_back_tours') }}</a>
                 <a href="{{ route('home', ['locale' => $locale]) }}" class="co-btn co-btn--ghost">{{ __('checkout_ui.thanks_back_home') }}</a>
             </div>
         </div>

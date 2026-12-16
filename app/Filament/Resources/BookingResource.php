@@ -379,6 +379,7 @@ class BookingResource extends Resource
                             Forms\Components\TextInput::make('balance_due')
                                 ->label('Saldo pendiente (US$)')
                                 ->helperText('Se paga con el link de pago (botón "Link de pago" en la lista de reservas).')
+                                ->formatStateUsing(fn ($state, ?Booking $record) => number_format($record?->outstandingAmount() ?? (float) $state, 2, '.', ''))
                                 ->disabled()
                                 ->dehydrated(false)
                                 ->visibleOn('edit'),
@@ -631,6 +632,7 @@ class BookingResource extends Resource
                         ->sortable(),
                     Tables\Columns\TextColumn::make('balance_due')
                         ->label('Saldo')
+                        ->state(fn (Booking $record): float => $record->outstandingAmount())
                         ->money('USD')
                         ->color(fn ($state) => (float) $state > 0 ? 'warning' : 'gray')
                         ->sortable(),
