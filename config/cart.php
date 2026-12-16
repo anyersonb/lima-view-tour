@@ -54,7 +54,8 @@ return [
     |
     | enabled       Activa/desactiva el envío de recordatorios.
     | days_before   Días de antelación respecto a la fecha del tour en que se
-    |               dispara el recordatorio (p. ej. 2 = dos días antes).
+    |               dispara el recordatorio. 3 días: las condiciones publicadas prometen
+    |               el aviso 3 días antes, y el link de pago vence 48 h antes del tour.
     | batch_size    Máx. de reservas procesadas por corrida del comando.
     |
     */
@@ -65,7 +66,7 @@ return [
 
     'payment_reminder' => [
         'enabled'     => true,
-        'days_before' => 2,
+        'days_before' => 3,
         'batch_size'  => 100,
         // Reservas de último momento (tour hoy/mañana): el recordatorio sale
         // esta cantidad de horas tras crear la reserva (comando --urgent,
