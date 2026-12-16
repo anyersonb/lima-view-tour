@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Models\Booking;
 use App\Models\Tour;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Concerns\FakesCulqiCharges;
 use Tests\TestCase;
 
 class CulqiWebhookTest extends TestCase
 {
+    use FakesCulqiCharges;
     use RefreshDatabase;
 
     private string $webhookSecret = 'test_webhook_secret_for_phpunit';
@@ -22,7 +24,7 @@ class CulqiWebhookTest extends TestCase
         parent::setUp();
 
         // Override Culqi config with test secret for all webhook tests
-        config(['services.culqi.webhook_secret' => $this->webhookSecret]);
+        config(['services.culqi.webhook_secret' => $this->webhookSecret, 'services.culqi.api_url' => 'https://api.culqi.com/v2']);
     }
 
     private function makeBooking(array $overrides = []): Booking
@@ -102,6 +104,7 @@ class CulqiWebhookTest extends TestCase
             'status'            => 'pending',
         ]);
 
+        $this->fakeCulqiLookup();
         $payload  = $this->buildPayload('charge.succeeded', $chargeId);
         $response = $this->postWebhook($payload, $this->sign($payload));
 
@@ -123,6 +126,7 @@ class CulqiWebhookTest extends TestCase
             'status'            => 'pending',
         ]);
 
+        $this->fakeCulqiLookup(['outcome' => ['type' => 'rechazada']]);
         $payload  = $this->buildPayload('charge.failed', $chargeId);
         $response = $this->postWebhook($payload, $this->sign($payload));
 
@@ -143,6 +147,7 @@ class CulqiWebhookTest extends TestCase
             'status'            => 'confirmed',
         ]);
 
+        $this->fakeCulqiLookup();
         $payload = $this->buildPayload('charge.succeeded', $chargeId);
 
         // Send the same event twice

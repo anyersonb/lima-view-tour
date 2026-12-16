@@ -6,8 +6,8 @@ use App\Models\Booking;
 use App\Models\PaymentLink;
 use App\Models\Setting;
 use App\Services\BalancePaymentService;
-use App\Services\BookingNotifier;
-use App\Services\PaymentLinkBookingService;
+use App\Services\GatewayChargeService;
+use App\Services\PaymentAlertService;
 use App\Services\PaymentService;
 use App\Services\PayPalService;
 use Illuminate\Http\JsonResponse;
@@ -34,6 +34,9 @@ class WebhookController extends Controller
     /**
      * Handle incoming Culqi webhook events.
      *
+     * Se autentica (Basic Auth o firma, ver PaymentService::webhookIsAuthentic()) y del cuerpo solo se
+     * toman el tipo y el id: estado, monto, moneda y metadata salen de GET /charges/{id}.
+     *
      * Events handled:
      *  - charge.succeeded
      *  - charge.failed
@@ -41,14 +44,15 @@ class WebhookController extends Controller
     public function culqi(Request $request): JsonResponse
     {
         $payload = $request->getContent();
-        $signature = $request->header('X-Culqi-Signature', '');
 
-        // Validate HMAC signature
-        if (! $this->payment->verifyWebhookSignature($payload, $signature)) {
-            Log::warning('webhook.culqi.invalid_signature', [
-                'ip' => $request->ip(),
-                'signature' => $signature,
-            ]);
+        if (strlen($payload) > self::MAX_PAYLOAD_BYTES) {
+            Log::warning('webhook.culqi.payload_too_large', ['bytes' => strlen($payload), 'ip' => $request->ip()]);
+
+            abort(413, 'Payload too large.');
+        }
+
+        if (! $this->payment->webhookIsAuthentic($payload, (string) $request->header('X-Culqi-Signature', ''), $request->getUser(), $request->getPassword())) {
+            Log::warning('webhook.culqi.unauthenticated', ['ip' => $request->ip(), 'basic_auth' => $request->getUser() !== null]);
 
             abort(400, 'Invalid webhook signature.');
         }
@@ -63,11 +67,15 @@ class WebhookController extends Controller
             $data = json_decode($data, true);
         }
         $chargeId = is_array($data) ? ($data['id'] ?? null) : null;
+        $eventType = is_string($eventType) ? mb_substr($eventType, 0, 60) : null;
 
-        Log::info('webhook.culqi.received', [
-            'type' => $eventType,
-            'charge_id' => $chargeId,
-        ]);
+        Log::info('webhook.culqi.received', ['type' => $eventType]);
+
+        if (str_starts_with((string) $eventType, 'charge.') && ! PaymentService::isChargeId($chargeId)) {
+            Log::warning('webhook.culqi.invalid_charge_id', ['type' => $eventType]);
+
+            abort(400, 'Invalid charge id.');
+        }
 
         // `charge.succeeded|failed` es el nombre histórico de este proyecto; Culqi
         // nombra sus eventos `charge.creation.succeeded|failed`. Se aceptan ambos.
@@ -278,26 +286,8 @@ class WebhookController extends Controller
         $bookings = Booking::where('payment_reference', $captureId)->get();
 
         if ($bookings->isNotEmpty()) {
-            foreach ($bookings as $booking) {
-                // Con adelanto (deposit) el cobro de la compra original deja la
-                // reserva en 'partial', NUNCA 'paid': el saldo sigue pendiente.
-                $target = $booking->gatewayConfirmedPaymentStatus();
-
-                if ($booking->payment_status === 'paid' || $booking->payment_status === $target) {
-                    Log::info('webhook.paypal.capture_completed.skipped_idempotent', [
-                        'booking_id' => $booking->id,
-                    ]);
-
-                    continue;
-                }
-
-                $booking->update(['payment_status' => $target, 'status' => 'confirmed']);
-
-                Log::info('webhook.paypal.capture_completed.booking_updated', [
-                    'booking_id' => $booking->id,
-                    'capture_id' => $captureId,
-                ]);
-            }
+            // Nunca revive una reserva cancelada o reembolsada, y con saldo pendiente queda 'partial'.
+            app(GatewayChargeService::class)->confirmBookings($bookings, $captureId);
 
             // N-1 (decisión del coordinador): si alguna de estas reservas
             // viene de un link de pago, hay que enlazarla de vuelta aunque
@@ -368,6 +358,13 @@ class WebhookController extends Controller
                 return null;
             }
 
+            // El admin borró la reserva de este link: no se recrea por un aviso repetido.
+            if ($link->status === PaymentLink::BOOKING_DELETED) {
+                app(GatewayChargeService::class)->alertDeletedBooking($link, $captureId);
+
+                return null;
+            }
+
             // Link del SALDO: la captura paga el saldo de una reserva que YA
             // existe; nunca se crea una reserva nueva. Red de seguridad por si el
             // flujo síncrono cobró y no llegó a marcar la reserva como pagada.
@@ -392,14 +389,21 @@ class WebhookController extends Controller
 
                 $booking = $link->booking_id ? Booking::find($link->booking_id) : null;
 
-                if ($booking && app(BalancePaymentService::class)->settle($booking, 'paypal', $captureId, (float) $link->amount, $link)) {
+                // Cancelada, reembolsada o borrada: no se toca, se avisa al admin.
+                if (app(GatewayChargeService::class)->bookingAcceptsMoney($booking, $link, $captureId)
+                    && app(BalancePaymentService::class)->settle($booking, 'paypal', $captureId, (float) $link->amount, $link)) {
                     return ['balance_booking' => $booking];
                 }
 
                 return null;
             }
 
-            if ($link->booking_id) {
+            if ($link->booking_id && ($booking = Booking::find($link->booking_id))) {
+                // Otra captura distinta de la que pagó la reserva: cobro duplicado.
+                if (! app(BalancePaymentService::class)->hasRecorded($booking, $captureId)) {
+                    DB::afterCommit(fn () => app(PaymentAlertService::class)->duplicateCharge($booking, $captureId, (float) ($resource['amount']['value'] ?? $link->amount), $link));
+                }
+
                 Log::info('webhook.paypal.capture_completed.already_reconciled', [
                     'payment_link_id' => $link->id,
                     'booking_id' => $link->booking_id,
@@ -450,6 +454,13 @@ class WebhookController extends Controller
                     'received_amount' => $capturedAmount,
                     'received_currency' => $capturedCurrency,
                 ]);
+
+                return null;
+            }
+
+            // Cobro viejo sin reserva: casi seguro la borraron. Se avisa en vez de crear otra.
+            if ($link->paid_at?->lt(now()->subDays(3))) {
+                app(GatewayChargeService::class)->alertDeletedBooking($link, $captureId);
 
                 return null;
             }
@@ -633,162 +644,64 @@ class WebhookController extends Controller
     //  Private event handlers (Culqi)
     // ─────────────────────────────────────────────────────────────
 
-    private function handleChargeSucceeded(?string $chargeId): void
-    {
-        if (! $chargeId) {
-            Log::warning('webhook.culqi.charge_succeeded.missing_id');
-
-            return;
-        }
-
-        $bookings = Booking::where('payment_reference', $chargeId)->get();
-
-        if ($bookings->isEmpty()) {
-            // ¿Es el cobro del SALDO de una reserva (link de pago, tarjeta)?
-            // Red de seguridad: el flujo síncrono ya lo marcó pagado; aquí solo
-            // se completa si falló a medias (settle() es idempotente).
-            $link = PaymentLink::where('culqi_charge_id', $chargeId)->first();
-
-            if ($link && $link->purpose === 'balance' && $link->booking_id && ($booking = Booking::find($link->booking_id))) {
-                $balance = app(BalancePaymentService::class);
-                // Reserva que estaba pendiente (nunca pagó nada): es el pago completo, no un saldo.
-                $wasPending = $booking->payment_status === 'pending';
-
-                if ($balance->settle($booking, 'culqi', $chargeId, (float) $link->amount, $link)) {
-                    $balance->notifyBalancePaid($booking, $wasPending);
-                }
-
-                return;
-            }
-
-            // Link SUELTO cobrado con tarjeta cuya reserva no llegó a crearse (el comprador cerró la
-            // ventana, falló la escritura...): se completa aquí, sin cobrar de nuevo ni duplicar.
-            if ($link && $link->purpose !== 'balance') {
-                $this->reconcileStandaloneCulqiLink($link, $chargeId);
-
-                return;
-            }
-
-            Log::warning('webhook.culqi.charge_succeeded.no_bookings', ['charge_id' => $chargeId]);
-
-            return;
-        }
-
-        foreach ($bookings as $booking) {
-            // Con adelanto (deposit): 'partial', nunca 'paid' (el saldo sigue pendiente).
-            $target = $booking->gatewayConfirmedPaymentStatus();
-
-            // Idempotent: skip if already processed
-            if ($booking->payment_status === 'paid' || $booking->payment_status === $target) {
-                Log::info('webhook.culqi.charge_succeeded.skipped_idempotent', [
-                    'booking_id' => $booking->id,
-                    'reference' => $booking->reference,
-                ]);
-
-                continue;
-            }
-
-            $booking->update([
-                'payment_status' => $target,
-                'status' => 'confirmed',
-            ]);
-
-            Log::info('webhook.culqi.charge_succeeded.updated', [
-                'booking_id' => $booking->id,
-                'reference' => $booking->reference,
-                'charge_id' => $chargeId,
-            ]);
-        }
-    }
-
     /**
-     * Completa la reserva de un link suelto ya cobrado con Culqi. El flujo síncrono dejó
-     * culqi_charge_id y los datos del comprador (buyer_*) ANTES de intentar crearla; sin esos datos
-     * (o sin correo) queda para revisión manual. La creación pasa por el mismo servicio (y el
-     * mismo lock del link) que el flujo síncrono: si ambos coinciden, la reserva se crea una sola vez.
+     * El cargo según la API de Culqi (la notificación no se cree). Null = ese cargo no existe en esta
+     * cuenta. Si la API no responde: 503, para no dar por atendido algo que no se pudo comprobar.
+     *
+     * @return array<string, mixed>|null
      */
-    private function reconcileStandaloneCulqiLink(PaymentLink $link, string $chargeId): void
+    private function confirmedCulqiCharge(string $chargeId): ?array
     {
-        if ($link->booking_id) {
-            Log::info('webhook.culqi.charge_succeeded.link_already_reconciled', ['payment_link_id' => $link->id]);
-
-            return;
-        }
-
-        if (! $link->buyer_email || ! $link->buyer_name) {
-            Log::error('webhook.culqi.charge_succeeded.link_missing_customer_data', [
-                'payment_link_id' => $link->id,
-                'charge_id' => $chargeId,
-            ]);
-
-            return;
-        }
-
-        $locale = in_array($link->locale, config('app.supported_locales', ['es', 'en', 'pt']), true) ? $link->locale : 'es';
-
         try {
-            $result = app(PaymentLinkBookingService::class)->createForPaidLink($link->id, $chargeId, [
-                'customer_name' => $link->buyer_name,
-                'customer_email' => $link->buyer_email,
-                'customer_phone' => $link->buyer_phone,
-            ], $locale);
+            return $this->payment->retrieveCharge($chargeId);
         } catch (\Throwable $e) {
-            Log::error('webhook.culqi.charge_succeeded.link_booking_failed', [
-                'payment_link_id' => $link->id,
-                'charge_id' => $chargeId,
-                'message' => $e->getMessage(),
-            ]);
+            if ($e->getCode() === 404) {
+                Log::warning('webhook.culqi.unknown_charge', ['charge_id' => $chargeId]);
 
-            return;
-        }
-
-        if (! $result['created']) {
-            return;
-        }
-
-        Log::info('webhook.culqi.charge_succeeded.link_booking_created', [
-            'payment_link_id' => $link->id,
-            'booking_id' => $result['booking']->id,
-            'charge_id' => $chargeId,
-        ]);
-
-        // Fuera del lock (mismo criterio N-3 del flujo de PayPal).
-        app(BookingNotifier::class)->send($result['bookings'], true, $result['customer']['customer_email']);
-    }
-
-    private function handleChargeFailed(?string $chargeId): void
-    {
-        if (! $chargeId) {
-            Log::warning('webhook.culqi.charge_failed.missing_id');
-
-            return;
-        }
-
-        $bookings = Booking::where('payment_reference', $chargeId)->get();
-
-        if ($bookings->isEmpty()) {
-            Log::warning('webhook.culqi.charge_failed.no_bookings', ['charge_id' => $chargeId]);
-
-            return;
-        }
-
-        foreach ($bookings as $booking) {
-            // Idempotent: skip if already in final failed state
-            if ($booking->payment_status === 'failed') {
-                Log::info('webhook.culqi.charge_failed.skipped_idempotent', [
-                    'booking_id' => $booking->id,
-                ]);
-
-                continue;
+                return null;
             }
 
-            $booking->update(['payment_status' => 'failed']);
+            abort(503, 'Could not confirm the charge.');
+        }
+    }
 
-            Log::info('webhook.culqi.charge_failed.updated', [
-                'booking_id' => $booking->id,
-                'reference' => $booking->reference,
+    private function handleChargeSucceeded(string $chargeId): void
+    {
+        $charge = $this->confirmedCulqiCharge($chargeId);
+
+        if ($charge === null) {
+            return;
+        }
+
+        if (! PaymentService::isCollected($charge)) {
+            Log::warning('webhook.culqi.charge_succeeded.not_collected', [
                 'charge_id' => $chargeId,
+                'outcome' => $charge['outcome']['type'] ?? null,
+                'amount_refunded' => $charge['amount_refunded'] ?? null,
             ]);
+
+            return;
+        }
+
+        $result = app(GatewayChargeService::class)->applyCulqiCharge($charge);
+
+        Log::info('webhook.culqi.charge_succeeded', ['charge_id' => $chargeId, 'result' => $result]);
+    }
+
+    private function handleChargeFailed(string $chargeId): void
+    {
+        $charge = $this->confirmedCulqiCharge($chargeId);
+
+        if ($charge === null || ($charge['outcome']['type'] ?? null) === PaymentService::OUTCOME_OK) {
+            Log::warning('webhook.culqi.charge_failed.ignored', ['charge_id' => $chargeId, 'exists' => $charge !== null]);
+
+            return;
+        }
+
+        // Solo una reserva que todavía espera el pago pasa a "fallido": nunca una pagada o reembolsada.
+        foreach (Booking::where('payment_reference', $chargeId)->where('payment_status', 'pending')->get() as $booking) {
+            $booking->update(['payment_status' => 'failed']);
+            Log::info('webhook.culqi.charge_failed.updated', ['booking' => $booking->reference, 'charge_id' => $chargeId]);
         }
     }
 }

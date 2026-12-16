@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Tests\Concerns\FakesCulqiCharges;
 use Tests\TestCase;
 
 /**
@@ -23,6 +24,7 @@ use Tests\TestCase;
  */
 class BalanceWebhooksAndReminderTest extends TestCase
 {
+    use FakesCulqiCharges;
     use RefreshDatabase;
 
     private string $secret = 'whsec_test_balance';
@@ -68,6 +70,9 @@ class BalanceWebhooksAndReminderTest extends TestCase
 
     private function culqiPost(string $payload, ?string $signature): \Illuminate\Testing\TestResponse
     {
+        config(['services.culqi.api_url' => 'https://api.culqi.com/v2']);
+        $this->fakeCulqiLookup();
+
         $server = ['CONTENT_TYPE' => 'application/json'];
         if ($signature !== null) {
             $server['HTTP_X-Culqi-Signature'] = $signature;

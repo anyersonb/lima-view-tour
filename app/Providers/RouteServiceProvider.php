@@ -74,6 +74,9 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->ip());
         });
 
+        // Cada notificación de Culqi válida genera una consulta nuestra a su API.
+        RateLimiter::for('culqi-webhook', fn (Request $request) => Limit::perMinute(60)->by($request->ip()));
+
         $this->routes(function () {
             Route::middleware('api')
                 ->prefix('api')
