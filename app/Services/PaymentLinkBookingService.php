@@ -46,7 +46,7 @@ class PaymentLinkBookingService
 
     /**
      * @param  array{customer_name: string, customer_email: string, customer_phone?: ?string}  $customer
-     * @return array{booking: Booking, created: bool, bookings?: Collection, customer?: array}
+     * @return array{booking: Booking, created: bool, duplicate?: bool, bookings?: Collection, customer?: array}
      */
     public function createForPaidLink(int $linkId, string $reference, array $customer, string $locale): array
     {
@@ -54,7 +54,14 @@ class PaymentLinkBookingService
             $fresh = PaymentLink::where('id', $linkId)->lockForUpdate()->first();
 
             if ($fresh->booking_id && ($existing = Booking::find($fresh->booking_id))) {
-                return ['booking' => $existing, 'created' => false];
+                // Otro cobro distinto del que pagó la reserva: dinero de más, hay que devolverlo.
+                $duplicate = (string) $existing->payment_reference !== $reference;
+
+                if ($duplicate) {
+                    DB::afterCommit(fn () => app(PaymentAlertService::class)->duplicateCharge($existing, $reference, (float) $fresh->amount, $fresh));
+                }
+
+                return ['booking' => $existing, 'created' => false, 'duplicate' => $duplicate];
             }
 
             $existingBooking = Booking::where('payment_reference', $reference)->first();

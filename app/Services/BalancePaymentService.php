@@ -85,6 +85,10 @@ class BalancePaymentService
                 throw new BalanceLinkException('Esta reserva no tiene un pago pendiente por cobrar.');
             }
 
+            if (PaymentLink::verifyingForBooking($fresh->id)) {
+                throw new BalanceLinkException('El cliente intentó pagar y estamos comprobando con Culqi si se cobró. Espera unos minutos: no hace falta otro link.');
+            }
+
             $amount = PaymentPlan::fromCents($fresh->payableCents());
 
             if ($amount < PaymentLink::MIN_AMOUNT) {
@@ -195,6 +199,12 @@ class BalancePaymentService
                 Log::info('booking.balance.settle_idempotent', ['booking' => $fresh->reference, 'reference' => $reference]);
                 $this->closeBalanceLinks($fresh, $link);
 
+                // Mismo cobro repetido: nada que hacer. Un cobro DISTINTO de una pasarela sobre algo ya
+                // pagado es dinero de más: hay que devolverlo (el aviso sale fuera de la transacción).
+                if (in_array($method, ['paypal', 'culqi'], true) && ! $this->hasRecorded($fresh, $reference)) {
+                    DB::afterCommit(fn () => app(PaymentAlertService::class)->duplicateCharge($fresh, $reference, $amount, $link));
+                }
+
                 return false;
             }
 
@@ -247,6 +257,12 @@ class BalancePaymentService
 
             return true;
         });
+    }
+
+    /** ¿Este cobro es el que pagó la reserva (o su saldo)? */
+    public function hasRecorded(Booking $booking, string $reference): bool
+    {
+        return in_array($reference, [(string) $booking->payment_reference, (string) ($booking->balance_payment_reference ?? '')], true);
     }
 
     /**

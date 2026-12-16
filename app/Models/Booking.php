@@ -144,6 +144,14 @@ class Booking extends Model
                 $b->tracking_token = BookingTracking::newToken();
             }
         });
+
+        // Los links pagados de una reserva borrada quedan marcados: si la pasarela repite su aviso,
+        // no se vuelve a crear la reserva (se avisa al admin).
+        static::deleting(function (self $b) {
+            if (\Illuminate\Support\Facades\Schema::hasTable('payment_links')) {
+                PaymentLink::where('booking_id', $b->id)->where('status', 'paid')->update(['status' => PaymentLink::BOOKING_DELETED]);
+            }
+        });
     }
 
     /** Seguro mientras la migración de bookings.paid_at no haya corrido (deploy en 2 pasos). */
@@ -268,17 +276,13 @@ class Booking extends Model
 
     /**
      * payment_status que corresponde cuando una pasarela (webhook) confirma
-     * el cobro de la compra ORIGINAL: con adelanto y saldo sin pagar es
-     * 'partial', nunca 'paid'. Los webhooks de Culqi/PayPal lo usan para no
-     * marcar como pagada una reserva que solo cobró el 50%.
+     * el cobro de la compra ORIGINAL: si queda saldo es 'partial', nunca
+     * 'paid', sea cual sea el plan (el saldo también puede venir de un pago
+     * parcial registrado a mano).
      */
     public function gatewayConfirmedPaymentStatus(): string
     {
-        return ($this->payment_plan ?? null) === 'deposit'
-            && (float) ($this->balance_due ?? 0) > 0
-            && ($this->balance_paid_at ?? null) === null
-            ? 'partial'
-            : 'paid';
+        return (float) ($this->balance_due ?? 0) > 0 ? 'partial' : 'paid';
     }
 
     /** Momento de salida del tour (hora de Lima) o null si la reserva no tiene fecha. */

@@ -37,6 +37,24 @@ class PaymentLink extends Model
     /** Link del saldo: al pagarse marca como pagada la reserva ligada (booking_id); NUNCA crea reserva. */
     public const PURPOSE_BALANCE = 'balance';
 
+    /** Se mandó un cobro con tarjeta y todavía no se sabe si entró: no se puede pagar por ninguna vía. */
+    public const VERIFYING = 'verifying';
+
+    /** Se pagó, pero el admin eliminó la reserva: un webhook repetido no la vuelve a crear. */
+    public const BOOKING_DELETED = 'booking_deleted';
+
+    /** Nombre de cada estado en el panel. */
+    public const STATUS_LABELS = [
+        'pending' => 'Pendiente',
+        self::VERIFYING => 'Verificando cobro',
+        'paid' => 'Pagado',
+        'expired' => 'Vencido',
+        'cancelled' => 'Anulado',
+        'refunded' => 'Reembolsado',
+        'denied' => 'Rechazado',
+        self::BOOKING_DELETED => 'Pagado (reserva eliminada)',
+    ];
+
     protected $guarded = ['id'];
 
     protected $casts = [
@@ -80,6 +98,15 @@ class PaymentLink extends Model
                 }
             }
 
+            // El formulario del panel pudo abrirse antes de que el cliente pagara: el importe de un
+            // link que ya se está cobrando (o se cobró) no se cambia.
+            if ($link->exists && $link->isDirty('amount') && $link->getOriginal('status') === 'pending'
+                && static::whereKey($link->id)->value('status') !== 'pending') {
+                throw ValidationException::withMessages([
+                    'data.amount' => 'El cliente acaba de usar este link: ya no se puede cambiar el importe. Recarga la página para ver cómo quedó.',
+                ]);
+            }
+
             // N-4: si se edita el monto de un link que sigue 'pending', la
             // orden PayPal que ya tuviera guardada (si la hay) quedó con el
             // importe VIEJO — reutilizarla capturaría el monto incorrecto o
@@ -106,7 +133,7 @@ class PaymentLink extends Model
         // paypal_capture_id no nulo — sin importar en qué status quedó
         // después.
         static::deleting(function (self $link) {
-            if ($link->paypal_capture_id !== null || $link->culqi_charge_id !== null) {
+            if ($link->paypal_capture_id !== null || $link->culqi_charge_id !== null || $link->status === self::VERIFYING) {
                 Log::warning('payment_link.delete_blocked_captured', [
                     'id' => $link->id,
                     'code' => $link->maskedCode(),
@@ -166,6 +193,10 @@ class PaymentLink extends Model
             return true;
         }
 
+        if ($this->isBeingVerified()) {
+            return false;
+        }
+
         $booking = $this->booking;
 
         // hasPayableAmount(): saldo de un adelanto (partial, igual que siempre) O reserva
@@ -174,6 +205,26 @@ class PaymentLink extends Model
         return $booking !== null
             && $booking->hasPayableAmount()
             && $booking->payableCents() === PaymentPlan::toCents($this->amount);
+    }
+
+    /** Este link, u otro de la misma reserva, tiene un cobro del que aún no se sabe el resultado. */
+    public function isBeingVerified(): bool
+    {
+        return $this->status === self::VERIFYING
+            || ($this->isBalance() && $this->booking_id && static::verifyingForBooking($this->booking_id));
+    }
+
+    public static function verifyingForBooking(int $bookingId): bool
+    {
+        return static::where('booking_id', $bookingId)->where('status', self::VERIFYING)->exists();
+    }
+
+    /** Candado de cobro compartido por Culqi y PayPal: por reserva, o por link si es suelto. */
+    public function chargeLockKey(): string
+    {
+        return $this->isBalance() && $this->booking_id
+            ? 'payment-charge:booking:'.$this->booking_id
+            : 'payment-charge:link:'.$this->id;
     }
 
     public function scopeStatus(Builder $query, string $status): Builder
