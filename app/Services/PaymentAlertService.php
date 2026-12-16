@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Mail\PaymentIncidentAdmin;
 use App\Models\Booking;
+use App\Models\PaymentAttempt;
 use App\Models\PaymentLink;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -61,9 +63,39 @@ class PaymentAlertService
             .'Cliente: '.self::person($buyer['name'] ?? null, $buyer['email'] ?? null, $buyer['phone'] ?? null)."\n"
             ."Código del intento (sale en los datos del cobro en Culqi): {$key}\n"
             .($detail !== '' ? $detail."\n" : '')
-            ."\nEl sistema lo está buscando en Culqi y, en cuanto lo sepa, lo resuelve o te avisa. NO le pidas al cliente que vuelva a pagar hasta entonces.\n"
-            .($link ? 'Si quieres resolverlo ya: panel > Links de pago > este link ("Verificando cobro") > "Revisar cobro en Culqi".' : 'Si quieres comprobarlo ya, busca el importe y el correo del cliente en tu panel de Culqi.'),
+            ."\nPor ahora no tienes que hacer nada: el sistema lo está buscando en Culqi. Si lo encuentra, ".($link ? 'registra el pago solo' : 'te escribe para que crees la reserva').'. Si en '.CulqiReconciliationService::ALERT_AFTER_MINUTES." minutos no aparece, te escribimos con los pasos a seguir.\n"
+            .'NO le pidas al cliente que vuelva a pagar: podría pagar dos veces.',
             ['attempt' => $key, 'payment_link_id' => $link?->id, 'amount' => $amount]);
+    }
+
+    /** El cobro no aparece en Culqi: eso no prueba que no exista, lo tiene que mirar una persona. */
+    public function chargeNotFound(?PaymentAttempt $attempt, ?PaymentLink $link, Carbon $when, string $hint = ''): void
+    {
+        $amount = 'US$'.number_format($attempt?->amount_cents ? $attempt->amount_cents / 100 : (float) $link?->amount, 2);
+        $email = $attempt?->buyer_email ?: $link?->buyer_email;
+        $time = $when->copy()->timezone('America/Lima')->format('d/m/Y H:i');
+
+        $steps = $link
+            ? "2. Si está como venta exitosa: ve al panel de la web > Links de pago > link n.º {$link->id} > \"Revisar cobro en Culqi\". Si aun así no se registra, NO reactives el link: marca la reserva como pagada a mano.\n"
+              ."3. Si no está, o sale rechazado: en ese mismo link pulsa \"No hubo cobro: volver a activar\" y avísale al cliente que ya puede pagar.\n"
+            : "2. Si está como venta exitosa: crea la reserva a mano en el panel de la web (pagada, con ese número de cobro) y escríbele al cliente.\n"
+              ."3. Si no está, o sale rechazado: crea un link de pago (panel de la web > Links de pago) y envíaselo. Dile que pague desde ese link: en la web seguirá viendo el aviso de \"verificando\" un rato.\n";
+
+        $this->send('charge_not_found', 'not-found:'.($attempt?->attempt_id ?? 'link-'.$link?->id.'-'.$when->getTimestamp()),
+            '[Haz esto] Revisa en Culqi si se cobraron '.$amount,
+            "Buscamos este cobro en Culqi y no lo encontramos. Eso NO significa que no se haya cobrado, por eso el sistema no decide solo y el cliente sigue sin poder pagar hasta que tú lo revises.\n\n"
+            .'Qué se pagaba: '.($link ? ($link->isBalance() ? 'reserva '.$link->booking?->reference : 'link de pago n.º '.$link->id) : 'compra en la web')."\n"
+            ."Importe: {$amount}\n"
+            .'Cliente: '.self::person($attempt?->buyer_name ?? $link?->buyer_name, $email, $attempt?->buyer_phone ?? $link?->buyer_phone)."\n"
+            ."Hora del intento: {$time} (hora de Lima)\n"
+            .($attempt ? "Código del intento: {$attempt->attempt_id}\n" : '')
+            .($hint !== '' ? $hint."\n" : '')
+            .($link ? '' : GatewayChargeService::describePurchase((array) ($attempt?->payload ?? [])))
+            ."\nQué hacer:\n"
+            ."1. Entra a CulqiPanel y busca una venta de {$amount}".($email ? " del correo {$email}" : '')." cerca de esa hora.\n"
+            .$steps
+            ."\nSi no estás seguro, no reactives nada: es mejor esperar que cobrar dos veces.",
+            ['attempt' => $attempt?->attempt_id, 'payment_link_id' => $link?->id]);
     }
 
     /** Aviso libre (cobro sin reserva, reserva cancelada que recibe dinero, etc.). */

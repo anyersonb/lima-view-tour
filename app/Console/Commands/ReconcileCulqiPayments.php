@@ -15,7 +15,7 @@ class ReconcileCulqiPayments extends Command
     public function handle(CulqiReconciliationService $service): int
     {
         $r = $service->reconcileAll();
-        $this->info("Cobrados: {$r['charged']} · Sin cobro (liberados): {$r['no_charge']} · Siguen pendientes: {$r['pending']}");
+        $this->info("Cobros encontrados: {$r['charged']} · Sin encontrar (siguen igual): {$r['pending']}");
 
         return self::SUCCESS;
     }

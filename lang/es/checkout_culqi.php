@@ -15,7 +15,7 @@ return [
     'token_missing' => 'No pudimos leer los datos de tu tarjeta. Inténtalo de nuevo.',
     'in_progress' => 'Ya estamos procesando tu pago. Espera unos segundos.',
     'charge_failed' => 'No pudimos completar el pago con tarjeta. No se te ha cobrado. Inténtalo de nuevo o escríbenos por WhatsApp.',
-    'verifying' => 'Estamos verificando si tu pago se completó. Por favor no vuelvas a pagar por ahora: si entró, te contactaremos para confirmar tu reserva; si no, en unos minutos podrás intentarlo de nuevo aquí mismo. Nuestro equipo ya está avisado. Referencia: :reference',
+    'verifying' => 'Estamos verificando si tu pago se completó. Por favor no vuelvas a pagar por ahora: nuestro equipo lo está revisando y te escribirá para confirmar tu reserva o, si el pago no entró, para enviarte un enlace de pago. Si tienes prisa, escríbenos por WhatsApp. Referencia: :reference',
     'js_uncertain' => 'Se cortó la conexión y no sabemos si tu pago se completó. No vuelvas a pagar todavía: recarga esta página para ver el estado o escríbenos por WhatsApp.',
     'script_failed' => 'No se pudo cargar el formulario de tarjeta. Revisa tu conexión y recarga la página.',
     'token_error' => 'No pudimos validar tu tarjeta. Revisa los datos e inténtalo de nuevo.',

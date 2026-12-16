@@ -372,15 +372,13 @@ class PaymentLinkResource extends Resource
                     ->action(function (PaymentLink $record): void {
                         $result = app(CulqiReconciliationService::class)->reconcileLink($record);
 
-                        $n = match ($result) {
-                            CulqiReconciliationService::CHARGED => Notification::make()->success()
-                                ->title('El cliente SÍ pagó')->body('Encontramos el cobro en Culqi y quedó registrado.'),
-                            CulqiReconciliationService::NO_CHARGE => Notification::make()->success()
-                                ->title('No hubo cobro')->body('El link vuelve a funcionar: el cliente ya puede pagar.'),
-                            default => Notification::make()->warning()
-                                ->title('Todavía no hay respuesta segura')->body('El cobro aún no aparece en Culqi, pero es pronto para descartarlo. Vuelve a intentarlo en unos minutos.'),
-                        };
-                        $n->send();
+                        $result === CulqiReconciliationService::CHARGED
+                            ? self::notifyChargeFound()
+                            : Notification::make()->warning()->persistent()
+                                ->title('No encontramos el cobro')
+                                ->body('Eso no prueba que no se haya cobrado. Entra a CulqiPanel y busca una venta de US$'.number_format((float) $record->amount, 2)
+                                    .($record->buyer_email ? ' de '.$record->buyer_email : '').'. Si no está, o sale rechazada, usa "No hubo cobro: volver a activar".')
+                                ->send();
                     }),
                 Tables\Actions\Action::make('release')
                     ->label('No hubo cobro: volver a activar')
@@ -388,15 +386,25 @@ class PaymentLinkResource extends Resource
                     ->color('gray')
                     ->requiresConfirmation()
                     ->modalHeading('¿Seguro que no se cobró?')
-                    ->modalDescription(fn (PaymentLink $record) => 'Antes de confirmar, entra a tu panel de Culqi y busca un cobro de US$'.number_format((float) $record->amount, 2)
+                    ->modalDescription(fn (PaymentLink $record) => 'Nosotros no encontramos el cobro, pero eso no prueba que no exista. Antes de confirmar, entra a CulqiPanel y busca una venta de US$'.number_format((float) $record->amount, 2)
                         .($record->buyer_email ? ' de '.$record->buyer_email : '').'. Si existe, NO actives el link: el cliente pagaría dos veces.')
                     ->modalSubmitActionLabel('Ya lo revisé, no hubo cobro')
                     // No durante un cobro que todavía puede estar en curso.
                     ->visible(fn (PaymentLink $record) => $record->status === PaymentLink::VERIFYING
                         && $record->updated_at?->lt(now()->subMinutes(CulqiReconciliationService::IN_FLIGHT_MINUTES)))
                     ->action(function (PaymentLink $record): void {
-                        app(CulqiReconciliationService::class)->releaseLink($record, 'manual');
-                        Notification::make()->success()->title('Link activo otra vez')->send();
+                        $service = app(CulqiReconciliationService::class);
+
+                        // Última búsqueda: si el cargo ya aparece, se registra en vez de reactivar.
+                        if ($service->reconcileLink($record) === CulqiReconciliationService::CHARGED) {
+                            self::notifyChargeFound();
+
+                            return;
+                        }
+
+                        $service->releaseLink($record, 'manual');
+                        Notification::make()->success()->title('Link activo otra vez')
+                            ->body('Avísale al cliente que ya puede pagar. Si el cobro anterior llegara a aparecer, te avisaremos.')->send();
                     }),
                 Tables\Actions\Action::make('cancel')
                     ->label('Anular')
@@ -498,6 +506,14 @@ class PaymentLinkResource extends Resource
                         ->successNotificationTitle(null),
                 ]),
             ]);
+    }
+
+    private static function notifyChargeFound(): void
+    {
+        Notification::make()->success()->persistent()
+            ->title('El cliente SÍ pagó')
+            ->body('Encontramos el cobro en Culqi. Si el link dice "Pagado", ya quedó registrado. Si no, te enviamos un correo con lo que hay que hacer. No le pidas que vuelva a pagar.')
+            ->send();
     }
 
     public static function getRelations(): array

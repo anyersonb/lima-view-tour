@@ -12,7 +12,8 @@
             // Se mandó un cobro y Culqi no respondió: no se ofrece pagar hasta saber qué pasó.
             $reason = 'verifying';
         } elseif ($link->status === 'cancelled') {
-            $reason = 'cancelled';
+            // De una reserva que aún debe: lo reemplazó otro link (cambió el importe), no "se anuló".
+            $reason = $link->isBalance() && $link->booking?->hasPayableAmount() ? 'not_available' : 'cancelled';
         } elseif ($link->status === 'expired' || $link->isPastExpiry()) {
             $reason = 'expired';
         } elseif ($link->status !== 'pending') {
@@ -103,7 +104,7 @@
                     @php $waNumber = preg_replace('/\D/', '', (string) (\App\Models\Setting::get('whatsapp') ?: '51925886725')); @endphp
                     <a href="https://wa.me/{{ $waNumber }}?text={{ rawurlencode(__('checkout_ui.help_wa_text')) }}" target="_blank" rel="noopener noreferrer"
                        class="btn--primary mt-6 inline-block" data-wa-location="link-pago">WhatsApp</a>
-                    <p class="mt-4"><a href="{{ route('home', ['locale' => $locale]) }}" class="text-sm text-teal-800 underline">{{ __('ui.explore_tours') }}</a></p>
+                    <p class="mt-4"><a href="{{ route('home', ['locale' => $locale]) }}" class="text-sm text-teal-800 underline" style="display:inline-flex;align-items:center;min-height:44px">{{ __('ui.explore_tours') }}</a></p>
                 @else
                     <a href="{{ route('home', ['locale' => $locale]) }}" class="btn--primary mt-6 inline-block">
                         {{ __('ui.explore_tours') }}

@@ -42,17 +42,26 @@ class GatewayChargeService
         $cents = (int) ($charge['amount'] ?? 0);
         $currency = strtoupper((string) ($charge['currency_code'] ?? ''));
 
+        $attempt = PaymentAttempt::findByAttemptId(is_string($metadata['attempt_id'] ?? null) ? $metadata['attempt_id'] : null);
         $bookings = Booking::where('payment_reference', $chargeId)->get();
 
         if ($bookings->isNotEmpty()) {
+            PaymentAttempt::mark($attempt?->attempt_id, PaymentAttempt::CHARGED, $chargeId);
+
             return $this->confirmBookings($bookings, $chargeId, $currency === 'USD' ? $cents : 0);
         }
 
         if ($link = $this->linkForCharge($chargeId, $metadata)) {
-            return $this->applyCulqiToLink($link, $chargeId, $cents, $currency);
-        }
+            $result = $this->applyCulqiToLink($link, $chargeId, $cents, $currency, [
+                'name' => $attempt?->buyer_name,
+                'email' => $attempt?->buyer_email ?: ($link->buyer_email ?: ($charge['email'] ?? null)),
+                'phone' => $attempt?->buyer_phone,
+            ]);
+            // Al final: si algo falla antes, el cron lo vuelve a intentar.
+            PaymentAttempt::mark($attempt?->attempt_id, PaymentAttempt::CHARGED, $chargeId);
 
-        $attempt = PaymentAttempt::findByAttemptId(is_string($metadata['attempt_id'] ?? null) ? $metadata['attempt_id'] : null);
+            return $result;
+        }
 
         if ($attempt && $attempt->kind === 'checkout') {
             // El cobro sigue en curso en otra petición (o acaba de morir): lo cierra ella o el cron.
@@ -214,7 +223,7 @@ class GatewayChargeService
         $this->alerts->notify('amount_mismatch', $reference,
             '[Revisar] Un cobro no coincide con lo esperado',
             "El cobro {$reference} es de US$".number_format($charged, 2).", pero para {$what} se esperaban US$".number_format($expected, 2).".\n\n"
-            .'No se cambió nada. Compara el cobro en el panel de la pasarela con la reserva y corrígela a mano.',
+            .'No se registró el pago. Compara el cobro en el panel de la pasarela con la reserva y corrígela a mano. No le pidas al cliente que vuelva a pagar.',
             ['reference' => $reference, 'charged' => $charged, 'expected' => $expected]);
     }
 
@@ -238,7 +247,11 @@ class GatewayChargeService
             && (string) ($metadata['payment_link'] ?? '') === $link->maskedCode();
     }
 
-    private function applyCulqiToLink(PaymentLink $link, string $chargeId, int $cents, string $currency): string
+    /**
+     * @param  array{name: ?string, email: ?string, phone: ?string}  $buyer  quien hizo ESE cobro (otro
+     *                                                                       pudo intentar pagar el mismo link después)
+     */
+    private function applyCulqiToLink(PaymentLink $link, string $chargeId, int $cents, string $currency, array $buyer): string
     {
         // Link ya reembolsado: aviso repetido del cobro original.
         if ($link->culqi_charge_id === $chargeId && $link->status === 'refunded') {
@@ -252,20 +265,28 @@ class GatewayChargeService
         }
 
         if ($cents !== PaymentPlan::toCents($link->amount) || $currency !== 'USD') {
+            // Reactivado y con el importe cambiado: nadie más paga este link hasta que alguien lo mire.
+            PaymentLink::whereKey($link->id)->where('status', 'pending')->update(['status' => PaymentLink::VERIFYING]);
+
             $this->alertAmountMismatch($chargeId, $cents / 100, (float) $link->amount, 'el link de pago n.º '.$link->id.' (moneda del cobro: '.($currency ?: 'desconocida').')');
 
             return 'alerted';
         }
 
         // Constancia en el link, si el flujo normal no llegó a dejarla.
-        DB::transaction(function () use ($link, $chargeId) {
+        DB::transaction(function () use ($link, $chargeId, $buyer) {
             $fresh = PaymentLink::whereKey($link->id)->lockForUpdate()->first();
             if ($fresh && $fresh->culqi_charge_id === null) {
-                $fresh->forceFill(['culqi_charge_id' => $chargeId, 'status' => 'paid', 'paid_at' => $fresh->paid_at ?? now()])->save();
+                $alreadyPaid = $fresh->paid_at !== null; // por PayPal: sus datos no se pisan
+                $fresh->forceFill(['culqi_charge_id' => $chargeId, 'status' => 'paid', 'paid_at' => $fresh->paid_at ?? now()]
+                    + ($alreadyPaid || ! $buyer['email'] ? [] : [
+                        'buyer_name' => $buyer['name'] ?? $fresh->buyer_name,
+                        'buyer_email' => $buyer['email'],
+                        'buyer_phone' => $buyer['phone'] ?? $fresh->buyer_phone,
+                    ]))->save();
             }
         });
         $link->refresh();
-        PaymentAttempt::closeForLink($link->id, PaymentAttempt::CHARGED, $chargeId);
 
         return $link->isBalance() ? $this->settleLink($link, $chargeId) : $this->completeStandalone($link, $chargeId);
     }

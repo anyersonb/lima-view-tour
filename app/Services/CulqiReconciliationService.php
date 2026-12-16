@@ -9,11 +9,14 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Averigua en Culqi si un cobro con respuesta perdida existió o no, y cierra el caso:
+ * Busca en Culqi los cobros cuya respuesta se perdió.
  *
- *  - aparece el cargo            => se registra como cualquier pago (GatewayChargeService);
- *  - Culqi responde y no aparece => pasado un margen, se libera: el cliente puede volver a pagar;
- *  - Culqi no responde / dudoso  => todo sigue igual ("verificando") y se reintenta luego.
+ * Regla principal: solo un cargo ENCONTRADO y confirmado cierra el caso. No encontrarlo nunca prueba
+ * que no se cobró (la lista de Culqi no viene por fecha y su paginación repite filas), así que el
+ * link sigue "verificando", se avisa UNA vez al admin y una persona decide desde el panel.
+ *
+ * Se trabaja por INTENTO y no por link: un link liberado a mano puede volver a cobrarse, y si luego
+ * aparece el primer cargo hay que registrarlo (o avisar que está duplicado).
  *
  * La disparan el cron (payments:reconcile-culqi), la propia página del link y el botón del panel.
  */
@@ -21,144 +24,137 @@ class CulqiReconciliationService
 {
     public const CHARGED = 'charged';
 
-    public const NO_CHARGE = 'no_charge';
-
     public const PENDING = 'pending';
 
     /** Antes de esto la petición de cobro puede seguir viva (timeout 40 s + margen). */
     public const IN_FLIGHT_MINUTES = 3;
 
-    /** Antes de esto no se da por bueno un "no aparece": el cargo podría tardar en listarse. */
-    public const RELEASE_AFTER_MINUTES = 15;
+    /** Pasado esto sin encontrar el cargo, se le pide al admin que lo mire en CulqiPanel. */
+    public const ALERT_AFTER_MINUTES = 15;
+
+    /** Un intento liberado (o una compra de la web) se sigue buscando estos días; después, solo por webhook. */
+    public const SEARCH_DAYS = 7;
 
     private const PAGE = 100;
 
-    private const MAX_PAGES = 10;
+    private const MAX_PAGES = 5;
 
     public function __construct(
         private readonly PaymentService $culqi,
         private readonly GatewayChargeService $charges,
+        private readonly PaymentAlertService $alerts,
     ) {}
 
     /**
-     * Todos los links y compras sin resolver.
-     *
-     * @return array{charged: int, no_charge: int, pending: int}
+     * @return array{charged: int, pending: int}
      */
-    public function reconcileAll(int $limit = 30): array
+    public function reconcileAll(int $limit = 50): array
     {
-        $out = [self::CHARGED => 0, self::NO_CHARGE => 0, self::PENDING => 0];
-
-        foreach (PaymentLink::where('status', PaymentLink::VERIFYING)->orderBy('id')->limit($limit)->get() as $link) {
-            $out[$this->reconcileLink($link)]++;
-        }
+        $out = [self::CHARGED => 0, self::PENDING => 0];
 
         if (PaymentAttempt::available()) {
-            $attempts = PaymentAttempt::where('kind', 'checkout')->whereIn('status', PaymentAttempt::OPEN)->orderBy('id')->limit($limit)->get();
+            $attempts = PaymentAttempt::reconcilable()->latest('id')->limit(500)->get()
+                // Los de más de un día se miran una vez por hora, no cada 5 minutos.
+                ->filter(fn (PaymentAttempt $a) => $a->created_at->gt(now()->subDay()) || Cache::add('culqi-reconcile-old:'.$a->id, 1, now()->addMinutes(55)))
+                ->take($limit);
+
             foreach ($attempts as $attempt) {
-                $out[$this->reconcileCheckout($attempt)]++;
+                $out[$this->reconcileAttempt($attempt)]++;
+            }
+        }
+
+        foreach (PaymentLink::where('status', PaymentLink::VERIFYING)->latest('id')->limit($limit)->get() as $link) {
+            if (! $this->hasOpenAttempt($link)) {
+                $out[$this->reconcileLinkWithoutAttempt($link)]++;
             }
         }
 
         return $out;
     }
 
+    /** Busca los cobros pendientes de ESTE link. */
     public function reconcileLink(PaymentLink $link): string
     {
-        $lock = Cache::lock($link->chargeLockKey(), 120);
+        $result = self::PENDING;
 
-        if (! $lock->get()) {
-            return self::PENDING; // hay un cobro en curso ahora mismo
+        $attempts = PaymentAttempt::available()
+            ? PaymentAttempt::reconcilable()->where('payment_link_id', $link->id)->latest('id')->get()
+            : collect();
+
+        foreach ($attempts as $attempt) {
+            if ($this->reconcileAttempt($attempt) === self::CHARGED) {
+                $result = self::CHARGED;
+            }
         }
 
-        try {
+        $link->refresh();
+
+        if ($link->status === PaymentLink::VERIFYING && ! $this->hasOpenAttempt($link)) {
+            $result = $this->reconcileLinkWithoutAttempt($link);
             $link->refresh();
+        }
 
-            if ($link->status !== PaymentLink::VERIFYING) {
-                return $link->status === 'paid' ? self::CHARGED : self::NO_CHARGE;
-            }
+        return $result;
+    }
 
-            $attempt = PaymentAttempt::available()
-                ? PaymentAttempt::where('payment_link_id', $link->id)->whereIn('status', PaymentAttempt::OPEN)->latest('id')->first()
-                : null;
-            // Sin la tabla de intentos, updated_at es el momento en que quedó "verificando".
-            $since = $attempt?->created_at ?? $link->updated_at;
+    public function reconcileAttempt(PaymentAttempt $attempt): string
+    {
+        $link = $attempt->kind === 'link' ? PaymentLink::find($attempt->payment_link_id) : null;
 
-            $charge = $this->find(
-                fn (array $meta) => GatewayChargeService::metadataMatchesLink($meta, $link),
-                (int) round(((float) $link->amount) * 100),
-                (string) $link->buyer_email,
-                $since,
-                $attempt?->charge_id,
-            );
+        // La compra de la web no tiene candado: se espera a que su petición termine.
+        if (! $link && $attempt->created_at->gt(now()->subMinutes(self::IN_FLIGHT_MINUTES))) {
+            return self::PENDING;
+        }
 
-            if ($charge) {
-                $this->charges->applyCulqiCharge($charge);
+        return $this->locked($link, function () use ($attempt, $link) {
+            $attempt->refresh();
 
+            if ($attempt->status === PaymentAttempt::CHARGED) {
                 return self::CHARGED;
             }
 
-            if ($since->gt(now()->subMinutes(self::RELEASE_AFTER_MINUTES))) {
-                return self::PENDING;
-            }
-
-            $this->releaseLink($link, 'sin cargo en Culqi');
-
-            return self::NO_CHARGE;
-        } catch (\Throwable $e) {
-            Log::warning('culqi.reconcile.link_unresolved', ['payment_link_id' => $link->id, 'message' => $e->getMessage()]);
-
-            return self::PENDING;
-        } finally {
-            $lock->release();
-        }
-    }
-
-    public function reconcileCheckout(PaymentAttempt $attempt): string
-    {
-        if ($attempt->created_at->gt(now()->subMinutes(self::IN_FLIGHT_MINUTES))) {
-            return self::PENDING;
-        }
-
-        try {
-            $charge = $this->find(
+            return $this->resolve(
                 fn (array $meta) => ($meta['attempt_id'] ?? null) === $attempt->attempt_id,
-                (int) $attempt->amount_cents,
                 (string) $attempt->buyer_email,
                 $attempt->created_at,
                 $attempt->charge_id,
+                // Ya liberado por una persona: se sigue buscando, sin volver a molestarla.
+                fn (string $hint) => $attempt->status === PaymentAttempt::RELEASED ? null : $this->alertNotFound($attempt, $link?->refresh(), $hint),
             );
-
-            if ($charge) {
-                $this->charges->applyCulqiCharge($charge);
-                PaymentAttempt::mark($attempt->attempt_id, PaymentAttempt::CHARGED, (string) $charge['id']);
-
-                return self::CHARGED;
-            }
-
-            if ($attempt->created_at->gt(now()->subMinutes(self::RELEASE_AFTER_MINUTES))) {
-                return self::PENDING;
-            }
-
-            PaymentAttempt::mark($attempt->attempt_id, PaymentAttempt::NO_CHARGE);
-
-            return self::NO_CHARGE;
-        } catch (\Throwable $e) {
-            Log::warning('culqi.reconcile.checkout_unresolved', ['attempt_id' => $attempt->attempt_id, 'message' => $e->getMessage()]);
-
-            return self::PENDING;
-        }
+        });
     }
 
-    /** No hubo cobro: el link vuelve a poder pagarse (si venció mientras tanto, se marca al abrirlo). */
+    /** Link "verificando" sin fila de intento (tabla sin migrar todavía): se reconoce por su metadata. */
+    private function reconcileLinkWithoutAttempt(PaymentLink $link): string
+    {
+        return $this->locked($link, function () use ($link) {
+            $link->refresh();
+
+            if ($link->status !== PaymentLink::VERIFYING) {
+                return $link->status === 'paid' ? self::CHARGED : self::PENDING;
+            }
+
+            return $this->resolve(
+                fn (array $meta) => GatewayChargeService::metadataMatchesLink($meta, $link),
+                (string) $link->buyer_email,
+                // updated_at se mueve con cualquier edición; created_at seguro es anterior al cobro.
+                $link->created_at,
+                null,
+                fn (string $hint) => $this->alertNotFound(null, $link, $hint),
+            );
+        });
+    }
+
+    /**
+     * Una persona revisó CulqiPanel y confirma que no se cobró: el link vuelve a poder pagarse. Los
+     * datos del comprador y el intento se conservan: si el cargo aparece después, se registra igual.
+     */
     public function releaseLink(PaymentLink $link, string $why): bool
     {
-        $released = PaymentLink::whereKey($link->id)->where('status', PaymentLink::VERIFYING)->update([
-            'status' => 'pending', 'buyer_name' => null, 'buyer_email' => null, 'buyer_phone' => null,
-        ]) === 1;
+        $released = PaymentLink::whereKey($link->id)->where('status', PaymentLink::VERIFYING)->update(['status' => 'pending']) === 1;
 
         if ($released) {
-            PaymentAttempt::closeForLink($link->id, PaymentAttempt::NO_CHARGE);
+            PaymentAttempt::releaseForLink($link->id);
             Log::warning('payment_link.verifying_released', ['payment_link_id' => $link->id, 'why' => $why, 'by' => auth()->id()]);
         }
         $link->refresh();
@@ -166,73 +162,140 @@ class CulqiReconciliationService
         return $released;
     }
 
+    private function locked(?PaymentLink $link, \Closure $work): string
+    {
+        $lock = $link ? Cache::lock($link->chargeLockKey(), 120) : null;
+
+        if ($lock && ! $lock->get()) {
+            return self::PENDING; // hay un cobro en curso ahora mismo
+        }
+
+        try {
+            return $work();
+        } finally {
+            $lock?->release();
+        }
+    }
+
+    /** @param  \Closure(array): bool  $matches */
+    private function resolve(\Closure $matches, string $email, Carbon $since, ?string $knownId, \Closure $notFound): string
+    {
+        $hint = '';
+
+        try {
+            [$charge, $hint] = $this->find($matches, $email, $since, $knownId);
+
+            if ($charge) {
+                $this->charges->applyCulqiCharge($charge);
+
+                return self::CHARGED;
+            }
+        } catch (\Throwable $e) {
+            Log::warning('culqi.reconcile.unresolved', ['message' => $e->getMessage()]);
+            $hint = 'Culqi no respondió bien a la búsqueda.';
+        }
+
+        $notFound($hint);
+
+        return self::PENDING;
+    }
+
     /**
-     * Busca el cargo. Null SOLO si Culqi respondió y se revisó toda la ventana desde el intento; ante
-     * cualquier duda lanza (y el llamador lo deja "verificando").
-     *
-     * Se lista sin filtros y se compara acá a propósito: un filtro mal interpretado devolvería una
-     * lista vacía, que se leería como "no hubo cobro" y haría cobrar dos veces.
+     * Primero por correo y fecha; si no sale, solo por fecha. Se compara por nuestra metadata, sin
+     * confiar en el orden, y el cargo se vuelve a pedir por su id antes de darlo por bueno.
      *
      * @param  \Closure(array): bool  $matches
-     * @return array<string, mixed>|null
+     * @return array{0: array<string, mixed>|null, 1: string} cargo cobrado (o null) y una pista para el aviso
      */
-    private function find(\Closure $matches, int $cents, string $email, Carbon $since, ?string $knownId): ?array
+    private function find(\Closure $matches, string $email, Carbon $since, ?string $knownId): array
     {
         if ($knownId) {
             $charge = $this->culqi->retrieveCharge($knownId);
 
-            return PaymentService::isCollected($charge) ? $charge : null;
+            return PaymentService::isCollected($charge) ? [$charge, ''] : [null, self::notCollectedHint($knownId)];
         }
 
-        $from = $since->copy()->subMinutes(5)->getTimestamp();
+        // Milisegundos, con 10 min de holgura por diferencias de reloj.
+        $window = ['creation_date_from' => ($since->getTimestamp() - 600) * 1000];
+        $hint = '';
+
+        foreach (array_filter([$email !== '' ? $window + ['email' => $email] : null, $window]) as $filters) {
+            foreach ($this->candidates($filters, $matches) as $id) {
+                $charge = $this->culqi->retrieveCharge($id);
+
+                if ($matches(self::metadata($charge)) && PaymentService::isCollected($charge)) {
+                    return [$charge, ''];
+                }
+                $hint = self::notCollectedHint($id);
+            }
+        }
+
+        return [null, $hint];
+    }
+
+    /**
+     * Ids de los cargos con nuestra metadata. `after` puede repetir filas: se descartan por id y se
+     * deja de pedir cuando una página no trae nada nuevo.
+     *
+     * @return list<string>
+     */
+    private function candidates(array $filters, \Closure $matches): array
+    {
+        $seen = [];
+        $found = [];
         $after = null;
 
         for ($page = 0; $page < self::MAX_PAGES; $page++) {
-            $rows = $this->culqi->listCharges($after, self::PAGE);
+            $rows = $this->culqi->listCharges($filters, $after, self::PAGE);
+            $new = 0;
 
             foreach ($rows as $row) {
-                if (self::seconds($row['creation_date'] ?? null) < $from) {
-                    return null; // más viejo que el intento: ya se vio todo lo posible
+                $id = (string) ($row['id'] ?? '');
+
+                if ($id === '' || isset($seen[$id])) {
+                    continue;
                 }
+                $seen[$id] = true;
+                $new++;
 
-                $meta = is_array($row['metadata'] ?? null) ? $row['metadata'] : [];
-
-                // La lista no trajo nuestra metadata: se pide el cargo completo antes de descartarlo.
-                if ($meta === [] && (int) ($row['amount'] ?? 0) === $cents) {
-                    $row = $this->culqi->retrieveCharge((string) ($row['id'] ?? ''));
-                    $meta = is_array($row['metadata'] ?? null) ? $row['metadata'] : [];
-
-                    if ($meta === [] && strcasecmp((string) ($row['email'] ?? ''), $email) === 0 && PaymentService::isCollected($row)) {
-                        throw new \RuntimeException('Hay un cargo del mismo importe y correo sin metadata: '.$row['id']);
-                    }
-                }
-
-                if ($matches($meta) && PaymentService::isCollected($row)) {
-                    return $row;
+                if ($matches(self::metadata($row))) {
+                    $found[] = $id;
                 }
             }
 
-            if (count($rows) < self::PAGE) {
-                return null;
+            if ($found !== [] || $new === 0 || count($rows) < self::PAGE) {
+                break;
             }
-
-            $next = (string) (end($rows)['id'] ?? '');
-            if ($next === '' || $next === $after) {
-                throw new \RuntimeException('La paginación de cargos no avanza.');
-            }
-            $after = $next;
+            $after = (string) (end($rows)['id'] ?? '');
         }
 
-        throw new \RuntimeException('Demasiados cargos para revisar.');
+        return $found;
     }
 
-    /** creation_date viene en milisegundos (la documentación también muestra segundos). */
-    private static function seconds(mixed $date): int
+    private static function metadata(array $charge): array
     {
-        if (! is_numeric($date)) {
-            throw new \RuntimeException('Cargo sin creation_date legible.');
+        return is_array($charge['metadata'] ?? null) ? $charge['metadata'] : [];
+    }
+
+    private static function notCollectedHint(string $chargeId): string
+    {
+        return "Pista: en Culqi está el cobro {$chargeId}, pero figura como rechazado, en revisión o devuelto. Compruébalo ahí.";
+    }
+
+    private function hasOpenAttempt(PaymentLink $link): bool
+    {
+        return PaymentAttempt::available()
+            && PaymentAttempt::where('payment_link_id', $link->id)->whereIn('status', PaymentAttempt::OPEN)->exists();
+    }
+
+    private function alertNotFound(?PaymentAttempt $attempt, ?PaymentLink $link, string $hint): void
+    {
+        $since = $attempt?->created_at ?? $link->updated_at;
+
+        if ($since->gt(now()->subMinutes(self::ALERT_AFTER_MINUTES)) || ($link && $link->status !== PaymentLink::VERIFYING)) {
+            return;
         }
 
-        return (int) ($date > 99999999999 ? $date / 1000 : $date);
+        $this->alerts->chargeNotFound($attempt, $link, $since, $hint);
     }
 }

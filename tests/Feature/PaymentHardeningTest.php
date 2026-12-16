@@ -315,8 +315,21 @@ class PaymentHardeningTest extends TestCase
         Livewire::test(ListPaymentLinks::class)->assertSee('Verificando cobro')
             ->assertTableActionVisible('check_culqi', $link)->assertTableActionHidden('release', $link);
         $this->travel(5)->minutes();
-        Livewire::test(ListPaymentLinks::class)->callTableAction('release', $link);
-        $this->assertSame('pending', $link->fresh()->status);
+
+        // Última búsqueda antes de reactivar: si el cargo está, se registra y el link no se reactiva.
+        $charge = $this->culqiCharge('chr_tarde', ['amount' => 15000, 'metadata' => ['payment_link_id' => (string) $link->id, 'payment_link' => $link->maskedCode()]]);
+        $rows = [$charge];
+        Http::fake(function ($r) use (&$rows) {
+            return Http::response(str_ends_with(parse_url($r->url(), PHP_URL_PATH), '/charges') ? ['data' => $rows] : $rows[0]);
+        });
+        $other = $this->standalone();
+        $other->forceFill(['status' => PaymentLink::VERIFYING])->save();
+        $this->travel(5)->minutes();
+        Livewire::test(ListPaymentLinks::class)->callTableAction('release', $other);
+        $this->assertSame('pending', $other->fresh()->status);
+
+        Livewire::test(ListPaymentLinks::class)->callTableAction('release', $link)->assertNotified('El cliente SÍ pagó');
+        $this->assertSame(['paid', 'chr_tarde'], [$link->fresh()->status, $link->fresh()->culqi_charge_id]);
     }
 
     // ── H5: privacidad ──────────────────────────────────────────

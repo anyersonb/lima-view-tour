@@ -14,7 +14,7 @@ return [
     'already_paid' => 'Este link já foi usado para concluir um pagamento. Se tiver dúvidas sobre sua reserva, entre em contato conosco.',
 
     'verifying_title' => 'Estamos verificando seu pagamento',
-    'verifying' => 'Estamos verificando se o seu pagamento foi concluído. Por favor, não pague novamente por enquanto: se foi, você receberá a confirmação por e-mail; se não foi, em alguns minutos poderá pagar por este mesmo link. Nossa equipe já foi avisada.',
+    'verifying' => 'Estamos verificando se o seu pagamento foi concluído. Por favor, não pague novamente por enquanto: se foi, você receberá a confirmação por e-mail; se não foi, avisaremos para que pague por este mesmo link. Nossa equipe já foi avisada. Se tiver pressa, fale conosco pelo WhatsApp.',
     'amount_changed' => 'O valor deste link mudou enquanto a página estava aberta. Você não foi cobrado. Recarregue a página para ver o valor atual.',
     'duplicate_charge' => 'Esta reserva já estava paga e este pagamento também foi processado, por isso vamos devolver esta segunda cobrança. Nossa equipe já foi avisada. Por favor, não pague novamente e guarde esta referência: :reference',
     'booking_data_note' => 'Usaremos os dados da sua reserva. Se algo não estiver correto, fale conosco.',

@@ -86,7 +86,7 @@ class BalancePaymentService
             }
 
             if (PaymentLink::verifyingForBooking($fresh->id)) {
-                throw new BalanceLinkException('El cliente intentó pagar y estamos comprobando con Culqi si se cobró. Espera unos minutos: no hace falta otro link.');
+                throw new BalanceLinkException('El cliente intentó pagar y no sabemos si se cobró. Antes de enviarle otro link, resuélvelo en Links de pago > "Verificando cobro".');
             }
 
             $amount = PaymentPlan::fromCents($fresh->payableCents());

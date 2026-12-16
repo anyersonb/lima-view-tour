@@ -14,7 +14,7 @@ return [
     'already_paid' => 'This link was already used to complete a payment. If you have questions about your booking, please contact us.',
 
     'verifying_title' => 'We are checking your payment',
-    'verifying' => 'We are checking whether your payment went through. Please do not pay again for now: if it did, you will receive the confirmation by email; if it did not, you will be able to pay from this same link in a few minutes. Our team has been notified.',
+    'verifying' => 'We are checking whether your payment went through. Please do not pay again for now: if it did, you will receive the confirmation by email; if it did not, we will let you know so you can pay from this same link. Our team has been notified. If you are in a hurry, message us on WhatsApp.',
     'amount_changed' => 'The amount of this link changed while you had the page open. You have not been charged. Reload the page to see the current amount.',
     'duplicate_charge' => 'This booking was already paid and this payment was also processed, so we will refund this second charge. Our team has been notified. Please do not pay again and keep this reference: :reference',
     'booking_data_note' => 'We will use the details of your booking. If something is not right, please contact us.',

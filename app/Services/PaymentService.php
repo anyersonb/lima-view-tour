@@ -147,15 +147,17 @@ class PaymentService
     }
 
     /**
-     * Cargos del comercio, del más reciente al más antiguo. Solo usa `limit` (máx. 100) y `after` (id
-     * del último cargo de la página anterior), los dos documentados en GET /v2/charges. Culqi NO
-     * permite filtrar por metadata: el attempt_id se compara acá.
+     * Cargos del comercio, cobrados y rechazados. Comprobado con la API de prueba (16-dic-2026): NO
+     * vienen ordenados por fecha y `after` repite filas, así que una lista sin el cargo no prueba que
+     * no exista. Los filtros `email`, `creation_date_from` y `creation_date_to` (milisegundos) sí
+     * funcionan. No hay filtro por metadata.
      *
+     * @param  array<string, scalar>  $filters
      * @return list<array<string, mixed>>
      */
-    public function listCharges(?string $after = null, int $limit = 100): array
+    public function listCharges(array $filters = [], ?string $after = null, int $limit = 100): array
     {
-        $data = $this->get('charges', array_filter(['limit' => $limit, 'after' => $after]), 'list_charges')['data'] ?? null;
+        $data = $this->get('charges', array_filter($filters + ['limit' => $limit, 'after' => $after]), 'list_charges')['data'] ?? null;
 
         if (! is_array($data) || ! array_is_list($data)) {
             throw new \RuntimeException('Culqi list charges: unreadable response.');

@@ -752,13 +752,14 @@ class PaymentLinkController extends Controller
         }
     }
 
-    /** Rechazo cierto (no se cobró): el link vuelve a estar disponible para otro intento. */
+    /**
+     * Rechazo cierto (no se cobró): el link vuelve a estar disponible para otro intento. Los datos del
+     * comprador quedan: puede haber un intento anterior, liberado a mano, cuyo cargo aparezca después.
+     */
     private function reopenAfterRejection(PaymentLink $link, string $attemptId): void
     {
         PaymentAttempt::mark($attemptId, PaymentAttempt::DECLINED);
-        PaymentLink::whereKey($link->id)->where('status', PaymentLink::VERIFYING)->update([
-            'status' => 'pending', 'buyer_name' => null, 'buyer_email' => null, 'buyer_phone' => null,
-        ]);
+        PaymentLink::whereKey($link->id)->where('status', PaymentLink::VERIFYING)->update(['status' => 'pending']);
     }
 
     /**

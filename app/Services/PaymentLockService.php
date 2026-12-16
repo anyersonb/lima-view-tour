@@ -73,8 +73,9 @@ class PaymentLockService
 
     /**
      * Se va a mandar (o se mandó) un cobro con tarjeta y todavía no se sabe el resultado. Se pone ANTES
-     * de llamar a Culqi; lo quita el rechazo cierto, la reserva creada, o current() cuando la
-     * conciliación confirma que no hubo cargo.
+     * de llamar a Culqi y solo lo quitan el rechazo cierto o la reserva creada. Que el cargo no
+     * aparezca en Culqi no lo quita: dura lo que dure la sesión del navegador. Si una persona comprueba
+     * que no se cobró, le manda al cliente un link de pago, que no depende de esta sesión.
      */
     public function storeUncertain(string $attemptId, array $plan, array $customer): void
     {
@@ -95,7 +96,7 @@ class PaymentLockService
 
         $lockedAt = Carbon::parse($lock['locked_at']);
 
-        // Cobro incierto: manda lo que averiguó la conciliación, no el reloj.
+        // Cobro incierto: no lo suelta el reloj, solo saber qué pasó.
         if ($lock['uncertain'] ?? false) {
             $attempt = PaymentAttempt::findByAttemptId($lock['capture_id']);
 
@@ -105,7 +106,7 @@ class PaymentLockService
                 return null;
             }
 
-            if ($attempt && in_array($attempt->status, PaymentAttempt::OPEN, true)) {
+            if (! $attempt || in_array($attempt->status, PaymentAttempt::OPEN, true)) {
                 return $lock;
             }
         }

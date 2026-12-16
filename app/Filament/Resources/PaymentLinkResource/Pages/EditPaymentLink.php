@@ -20,8 +20,7 @@ class EditPaymentLink extends EditRecord
             // Esto solo evita mostrar un botón que de todos modos no haría
             // nada).
             Actions\DeleteAction::make()
-                ->hidden(fn () => $this->record->paypal_capture_id !== null || $this->record->culqi_charge_id !== null
-                    || $this->record->status === \App\Models\PaymentLink::VERIFYING),
+                ->hidden(fn () => $this->record->mayHaveCharge()),
         ];
     }
 }

@@ -133,7 +133,7 @@ class PaymentLink extends Model
         // paypal_capture_id no nulo — sin importar en qué status quedó
         // después.
         static::deleting(function (self $link) {
-            if ($link->paypal_capture_id !== null || $link->culqi_charge_id !== null || $link->status === self::VERIFYING) {
+            if ($link->mayHaveCharge()) {
                 Log::warning('payment_link.delete_blocked_captured', [
                     'id' => $link->id,
                     'code' => $link->maskedCode(),
@@ -205,6 +205,14 @@ class PaymentLink extends Model
         return $booking !== null
             && $booking->hasPayableAmount()
             && $booking->payableCents() === PaymentPlan::toCents($this->amount);
+    }
+
+    /** ¿Tiene un cobro, o un intento cuyo cargo todavía podría aparecer (también si se reactivó a mano)? */
+    public function mayHaveCharge(): bool
+    {
+        return $this->paypal_capture_id !== null || $this->culqi_charge_id !== null || $this->status === self::VERIFYING
+            || (PaymentAttempt::available() && PaymentAttempt::where('payment_link_id', $this->id)
+                ->whereIn('status', [...PaymentAttempt::OPEN, PaymentAttempt::RELEASED])->exists());
     }
 
     /** Este link, u otro de la misma reserva, tiene un cobro del que aún no se sabe el resultado. */

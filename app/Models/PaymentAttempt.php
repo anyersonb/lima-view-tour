@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Services\CulqiReconciliationService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -20,7 +22,11 @@ class PaymentAttempt extends Model
 
     public const DECLINED = 'declined';
 
+    /** Nunca se mandó a cobrar. */
     public const NO_CHARGE = 'no_charge';
+
+    /** Una persona dijo que no se cobró y reactivó el link. Se sigue buscando por si el cargo aparece. */
+    public const RELEASED = 'released';
 
     /** Todavía no se sabe si hubo cobro. */
     public const OPEN = [self::STARTED, self::UNCERTAIN];
@@ -67,16 +73,25 @@ class PaymentAttempt extends Model
         return $attemptId && self::available() ? self::where('attempt_id', $attemptId)->first() : null;
     }
 
-    /** Cierra los intentos abiertos de un link. Nunca lanza. */
-    public static function closeForLink(int $linkId, string $status, ?string $chargeId = null): void
+    /**
+     * Intentos que todavía se buscan en Culqi: los de un link sin resolver, siempre; los liberados a
+     * mano y las compras de la web, durante SEARCH_DAYS (después los sigue cerrando el webhook).
+     */
+    public function scopeReconcilable(Builder $q): void
     {
-        try {
-            if (self::available()) {
-                self::where('payment_link_id', $linkId)->whereIn('status', self::OPEN)->pluck('attempt_id')
-                    ->each(fn (string $id) => self::mark($id, $status, $chargeId));
-            }
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error('payment_attempt.close_failed', ['payment_link_id' => $linkId, 'message' => $e->getMessage()]);
+        $recent = now()->subDays(CulqiReconciliationService::SEARCH_DAYS);
+
+        $q->where(fn ($w) => $w
+            ->where(fn ($x) => $x->where('kind', 'link')->whereIn('status', self::OPEN))
+            ->orWhere(fn ($x) => $x->whereIn('status', [...self::OPEN, self::RELEASED])->where('created_at', '>', $recent)));
+    }
+
+    /** El link se reactivó a mano: sus intentos abiertos pasan a "liberados" (no se borran). */
+    public static function releaseForLink(int $linkId): void
+    {
+        if (self::available()) {
+            self::where('payment_link_id', $linkId)->whereIn('status', self::OPEN)->pluck('attempt_id')
+                ->each(fn (string $id) => self::mark($id, self::RELEASED));
         }
     }
 

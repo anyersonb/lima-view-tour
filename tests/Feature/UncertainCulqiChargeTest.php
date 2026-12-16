@@ -59,6 +59,9 @@ class UncertainCulqiChargeTest extends TestCase
     /** @var list<array> cargos que "existen" en Culqi */
     private array $ledger = [];
 
+    /** @var list<array> consultas al listado */
+    private array $queries = [];
+
     /** @var list<array> cobros que mandamos (Http::recorded no guarda los que terminan en excepción) */
     private array $posted = [];
 
@@ -66,11 +69,11 @@ class UncertainCulqiChargeTest extends TestCase
      * Culqi de mentira. $charge: 'timeout' (cobra y se pierde la respuesta), 'timeout_sin_cobro',
      * 'ok', o una respuesta HTTP. GET /charges lista $ledger.
      */
-    private function culqi(mixed $charge, bool $listWorks = true, bool $listHasMetadata = true): void
+    private function culqi(mixed $charge, bool $listWorks = true): void
     {
         Http::swap(new Factory());
         Http::preventStrayRequests();
-        Http::fake(['api.culqi.com/*' => function ($r) use ($charge, $listWorks, $listHasMetadata) {
+        Http::fake(['api.culqi.com/*' => function ($r) use ($charge, $listWorks) {
             if ($r->method() === 'POST') {
                 $this->posted[] = $r->data();
                 $made = $this->culqiCharge('chr_'.(count($this->ledger) + 1).'_test', ['amount' => $r['amount'], 'email' => $r['email'], 'metadata' => $r['metadata']]);
@@ -94,10 +97,25 @@ class UncertainCulqiChargeTest extends TestCase
                 return $hit ? Http::response($hit) : Http::response(['object' => 'error'], 404);
             }
 
-            return $listWorks
-                ? Http::response(['data' => array_map(fn ($c) => $listHasMetadata ? $c : array_diff_key($c, ['metadata' => 1]), $this->ledger)])
-                : Http::response('mantenimiento', 503);
+            if (! $listWorks) {
+                return Http::response('mantenimiento', 503);
+            }
+
+            return Http::response(['data' => $this->listLikeCulqi($r->data())]);
         }]);
+    }
+
+    /** Como la API de prueba (medido 16-dic-2026): por id alfabético, `after` repite filas, filtros reales. */
+    private function listLikeCulqi(array $q): array
+    {
+        $this->queries[] = $q;
+        $rows = collect($this->ledger)
+            ->filter(fn ($c) => ! isset($q['email']) || strcasecmp($c['email'], $q['email']) === 0)
+            ->filter(fn ($c) => ! isset($q['creation_date_from']) || $c['creation_date'] >= $q['creation_date_from'])
+            ->sortBy('id')->values();
+        $pos = isset($q['after']) ? max(0, $rows->search(fn ($c) => $c['id'] === $q['after']) - 3) : 0;
+
+        return $rows->slice($pos, (int) $q['limit'])->values()->all();
     }
 
     private function charges(): int
@@ -155,7 +173,6 @@ class UncertainCulqiChargeTest extends TestCase
             $this->culqi($response);
             $this->pay($link)->assertStatus($expected);
             $this->assertSame('pending', $link->fresh()->status);
-            $this->assertNull($link->fresh()->buyer_email);
         }
         $this->assertSame(2, PaymentAttempt::where('status', PaymentAttempt::DECLINED)->count());
 
@@ -173,40 +190,46 @@ class UncertainCulqiChargeTest extends TestCase
     public function test_reconciliation_finds_the_charge_and_creates_the_booking_once(): void
     {
         $link = $this->link();
-        $this->culqi('timeout', listHasMetadata: false); // el listado sin metadata obliga a consultar el cargo
+        // Cargos viejos y uno rechazado del mismo correo, antes por orden alfabético.
+        $this->ledger = [
+            $this->culqiCharge('chr_0_viejo', ['creation_date' => now()->subMonth()->getTimestampMs()]),
+            $this->culqiCharge('chr_0_rechazado', ['outcome' => ['type' => 'card_declined'], 'metadata' => ['attempt_id' => 'PAGO-OTRO']]),
+        ];
+        $this->culqi('timeout');
         $this->pay($link)->assertStatus(202);
 
         $this->artisan('payments:reconcile-culqi')->assertSuccessful();
         $this->artisan('payments:reconcile-culqi')->assertSuccessful();
 
         $this->assertSame(1, Booking::count());
-        $this->assertSame('chr_1_test', Booking::first()->payment_reference);
+        $this->assertSame('chr_3_test', Booking::first()->payment_reference);
+        $this->assertSame('juan@example.com', $this->queries[0]['email']);
         $this->assertSame('paid', Booking::first()->payment_status);
         $this->assertSame('paid', $link->fresh()->status);
         $this->assertSame(PaymentAttempt::CHARGED, PaymentAttempt::sole()->status);
         Mail::assertSent(BookingConfirmed::class, 1);
     }
 
-    public function test_confirmed_no_charge_reopens_the_link_only_after_the_waiting_time(): void
+    public function test_not_finding_the_charge_never_releases_and_warns_the_admin_once(): void
     {
         $link = $this->link();
         $this->culqi('timeout_sin_cobro');
         $this->pay($link)->assertStatus(202);
 
-        $this->artisan('payments:reconcile-culqi');
-        $this->assertSame('verifying', $link->fresh()->status, 'demasiado pronto para descartarlo');
+        foreach ([5, 16, 16, 24 * 60, 24 * 60 * 10] as $minutes) {
+            $this->travel($minutes)->minutes();
+            $this->artisan('payments:reconcile-culqi')->assertSuccessful();
+            $this->get(route('payment-links.show', ['code' => $link->code]))->assertOk()->assertDontSee('pl-culqi-btn', false);
+            $this->assertSame('verifying', $link->fresh()->status);
+        }
+        $this->pay($link)->assertStatus(422);
 
-        // Abrir la página basta: no depende del cron.
-        $this->travel(CulqiReconciliationService::RELEASE_AFTER_MINUTES + 1)->minutes();
-        $this->get(route('payment-links.show', ['code' => $link->code]))->assertOk()->assertSee('pl-culqi-btn', false);
-        $this->assertSame('pending', $link->fresh()->status);
-
-        $this->culqi('ok');
-        $this->pay($link)->assertOk()->assertJson(['success' => true]);
-        $this->assertSame(1, Booking::count());
+        $this->assertCount(1, Mail::sent(PaymentIncidentAdmin::class, fn ($m) => $m->type === 'charge_not_found'
+            && str_contains($m->bodyText, 'NO significa') && str_contains($m->bodyText, 'juan@example.com')
+            && str_contains($m->bodyText, 'No hubo cobro: volver a activar') && str_contains($m->bodyText, PaymentAttempt::sole()->attempt_id)));
     }
 
-    public function test_if_culqi_cannot_be_asked_the_link_stays_blocked_whatever_the_time(): void
+    public function test_if_culqi_cannot_be_asked_the_link_stays_blocked_and_a_person_is_warned(): void
     {
         $link = $this->link();
         $this->culqi('timeout', listWorks: false);
@@ -215,26 +238,115 @@ class UncertainCulqiChargeTest extends TestCase
         $this->travel(2)->days();
         $this->artisan('payments:reconcile-culqi')->assertSuccessful();
         $this->assertSame('verifying', $link->fresh()->status);
-
-        $html = $this->get(route('payment-links.show', ['code' => $link->code]))->assertOk()->getContent();
-        $this->assertStringContainsString('Estamos verificando tu pago', $html);
-        $this->assertStringNotContainsString('pl-culqi-btn', $html);
-
-        // Salida manual del operador.
-        $this->assertTrue(app(CulqiReconciliationService::class)->releaseLink($link->fresh(), 'manual'));
-        $this->assertSame('pending', $link->fresh()->status);
+        Mail::assertSent(PaymentIncidentAdmin::class, fn ($m) => $m->type === 'charge_not_found' && str_contains($m->bodyText, 'no respondió bien'));
+        $this->get(route('payment-links.show', ['code' => $link->code]))->assertOk()->assertSee('Estamos verificando tu pago');
     }
 
-    public function test_a_similar_charge_without_metadata_is_never_read_as_no_charge(): void
+    public function test_the_charge_is_found_by_date_if_the_email_filter_misses_it_and_after_repeats_rows(): void
     {
         $link = $this->link();
-        $this->culqi('timeout_sin_cobro');
+        $this->culqi('timeout');
         $this->pay($link);
-        $this->ledger = [$this->culqiCharge('chr_sin_meta', ['amount' => 15000, 'email' => 'JUAN@example.com'])];
+        $this->ledger[0]['id'] = 'chr_zzz';
+        $this->ledger[0]['email'] = 'normalizado@example.com';
+        for ($i = 0; $i < 150; $i++) {
+            $this->ledger[] = $this->culqiCharge(sprintf('chr_a_%03d', $i), ['email' => 'otro@example.com']);
+        }
+
+        $this->artisan('payments:reconcile-culqi');
+        $this->assertSame('paid', $link->fresh()->status);
+        $this->assertSame('chr_zzz', Booking::sole()->payment_reference);
+    }
+
+    public function test_a_rejected_charge_is_only_a_hint_for_the_admin(): void
+    {
+        $link = $this->link();
+        $this->culqi('timeout');
+        $this->pay($link);
+        $this->ledger[0]['outcome'] = ['type' => 'card_declined'];
 
         $this->travel(20)->minutes();
         $this->artisan('payments:reconcile-culqi');
         $this->assertSame('verifying', $link->fresh()->status);
+        Mail::assertSent(PaymentIncidentAdmin::class, fn ($m) => $m->type === 'charge_not_found' && str_contains($m->bodyText, 'chr_1_test'));
+    }
+
+    // ── Liberado a mano y el cargo aparece después ──────────────
+
+    private function releasedLink(array $buyer = []): PaymentLink
+    {
+        $link = $this->link();
+        $this->culqi('timeout');
+        $this->pay($link, $buyer)->assertStatus(202);
+        $this->assertTrue(app(CulqiReconciliationService::class)->releaseLink($link->fresh(), 'manual'));
+
+        return $link->fresh();
+    }
+
+    public function test_releasing_keeps_the_buyer_and_the_attempt_without_showing_them(): void
+    {
+        $link = $this->releasedLink(['customer_name' => 'Zoila Reservada', 'customer_email' => 'zoila@example.com', 'customer_phone' => '911222333']);
+
+        $this->assertSame(['pending', 'Zoila Reservada', 'zoila@example.com', '911222333'], [$link->status, $link->buyer_name, $link->buyer_email, $link->buyer_phone]);
+        $this->assertSame(PaymentAttempt::RELEASED, PaymentAttempt::sole()->status);
+        $this->assertFalse((bool) $link->delete());
+
+        $html = $this->get(route('payment-links.show', ['code' => $link->code]))->assertOk()->assertSee('pl-culqi-btn', false)->getContent();
+        foreach (['Zoila', 'zoila@example.com', '911222333'] as $pii) {
+            $this->assertStringNotContainsString($pii, $html);
+        }
+    }
+
+    public function test_a_charge_found_after_a_manual_release_completes_the_booking(): void
+    {
+        foreach (['cron', 'webhook'] as $i => $via) {
+            $link = $this->releasedLink(['customer_email' => "ana$i@example.com"]);
+            $charge = $this->ledger[0]['id'];
+            // Otra persona lo intenta después y la rechazan: no debe quedar como titular.
+            $this->culqi(Http::response(['object' => 'error', 'type' => 'card_error', 'code' => 'card_declined'], 402));
+            $this->pay($link, ['customer_email' => 'otra@example.com'])->assertStatus(402);
+
+            $this->travel(2)->days();
+            $via === 'cron' ? $this->artisan('payments:reconcile-culqi') : $this->webhook($charge);
+            $this->artisan('payments:reconcile-culqi');
+
+            $this->assertSame('paid', $link->fresh()->status);
+            $this->assertSame([$charge, "ana$i@example.com", 'paid'], array_values(Booking::find($link->fresh()->booking_id)->only('payment_reference', 'customer_email', 'payment_status')));
+            $this->assertSame($i + 1, Booking::count());
+        }
+        Mail::assertNotSent(PaymentIncidentAdmin::class, fn ($m) => in_array($m->type, ['booking_deleted', 'duplicate_charge', 'charge_not_found'], true));
+    }
+
+    public function test_if_it_was_paid_again_the_first_charge_is_reported_as_duplicate(): void
+    {
+        $link = $this->releasedLink();
+        $first = $this->ledger[0]['id'];
+        $this->culqi('ok');
+        $this->pay($link)->assertOk()->assertJson(['success' => true]);
+
+        $this->artisan('payments:reconcile-culqi');
+        $this->webhook($first);
+
+        $this->assertSame(1, Booking::count());
+        $this->assertCount(1, Mail::sent(PaymentIncidentAdmin::class, fn ($m) => $m->type === 'duplicate_charge' && str_contains($m->bodyText, "DEVOLVER: $first")));
+        $this->assertSame(0, PaymentAttempt::reconcilable()->count());
+    }
+
+    public function test_if_the_amount_changed_after_releasing_the_link_is_blocked_again(): void
+    {
+        $link = $this->releasedLink();
+        $link->update(['amount' => 99]);
+        $this->artisan('payments:reconcile-culqi');
+
+        $this->assertSame('verifying', $link->fresh()->status);
+        $this->assertSame(0, Booking::count());
+        Mail::assertSent(PaymentIncidentAdmin::class, fn ($m) => $m->type === 'amount_mismatch');
+    }
+
+    private function webhook(string $chargeId): void
+    {
+        $p = json_encode(['type' => 'charge.creation.succeeded', 'data' => ['id' => $chargeId]]);
+        $this->call('POST', route('webhooks.culqi'), [], [], [], ['HTTP_X-Culqi-Signature' => hash_hmac('sha256', $p, 'secreto')], $p)->assertOk();
     }
 
     public function test_the_webhook_also_resolves_an_uncertain_charge(): void
@@ -321,17 +433,34 @@ class UncertainCulqiChargeTest extends TestCase
         $this->checkout()->assertStatus(409);
     }
 
-    public function test_checkout_is_released_when_there_was_no_charge(): void
+    public function test_checkout_not_found_keeps_the_session_blocked_and_tells_the_admin_what_to_do(): void
     {
         $this->fillCart();
         $this->culqi('timeout_sin_cobro');
-        $this->checkout()->assertStatus(202);
+        $r = $this->checkout()->assertStatus(202);
+        $this->assertStringContainsString('enlace de pago', $r->json('message'));
+        $this->assertStringNotContainsString('minutos', $r->json('message'));
 
-        $this->travel(20)->minutes();
-        $this->artisan('payments:reconcile-culqi');
-        $this->culqi('ok');
-        $this->checkout()->assertOk()->assertJson(['success' => true]);
-        $this->assertSame(1, Booking::count());
-        $this->assertNull(session('payment_captured_pending'));
+        foreach ([20, 300] as $minutes) {
+            $this->travel($minutes)->minutes();
+            $this->artisan('payments:reconcile-culqi');
+            $this->checkout()->assertStatus(409);
+        }
+        $this->assertSame(1, $this->charges());
+        $this->assertCount(1, Mail::sent(PaymentIncidentAdmin::class, fn ($m) => $m->type === 'charge_not_found' && str_contains($m->bodyText, 'crea un link de pago') && str_contains($m->bodyText, 'Hotel X')));
+    }
+
+    public function test_a_link_replaced_because_the_price_changed_does_not_say_it_was_cancelled(): void
+    {
+        $b = Booking::factory()->create(['tour_id' => Tour::factory()->create(['departure_time' => '09:00'])->id, 'travel_date' => now()->addDays(9)->toDateString(),
+            'total_price' => 200, 'balance_due' => 200, 'amount_paid' => 0, 'payment_plan' => 'later', 'status' => 'pending', 'payment_status' => 'pending', 'payment_method' => 'pay_later']);
+        $service = app(BalancePaymentService::class);
+        $old = $service->ensureLink($b);
+        $b->update(['total_price' => 300, 'balance_due' => 300]);
+        $service->ensureLink($b->fresh());
+
+        $this->assertSame('cancelled', $old->fresh()->status);
+        $this->get(route('payment-links.show', ['code' => $old->code]))->assertSee('enlace actualizado')->assertDontSee('Enlace anulado');
+        $this->get(route('payment-links.show', ['code' => $this->link(['status' => 'cancelled'])->code]))->assertSee('Enlace anulado');
     }
 }
