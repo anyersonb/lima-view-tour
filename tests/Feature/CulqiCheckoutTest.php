@@ -191,12 +191,13 @@ class CulqiCheckoutTest extends TestCase
         $this->assertSame(0, Booking::count());
     }
 
-    public function test_culqi_server_error_is_a_500_without_booking(): void
+    // Un 5xx de Culqi NO prueba que no se cobró: se responde "verificando", sin invitar a reintentar.
+    public function test_culqi_server_error_is_uncertain_and_creates_no_booking(): void
     {
         $this->addTour();
         Http::fake(['api.culqi.com/v2/charges' => Http::response(['object' => 'error', 'type' => 'api_error'], 500)]);
 
-        $this->postJson($this->url(), $this->payload())->assertStatus(500)->assertJson(['success' => false]);
+        $this->postJson($this->url(), $this->payload())->assertStatus(202)->assertJson(['success' => false, 'code' => 'payment_verifying']);
         $this->assertSame(0, Booking::count());
     }
 

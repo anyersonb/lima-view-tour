@@ -67,7 +67,7 @@ Route::get('/mantenimiento', fn () => view('errors.maintenance'))->name('mainten
 // normal (5/min por IP): create/capture mueven dinero real.
 // ─────────────────────────────────────────────────────────────────────────────
 Route::get('/pagar/{code}', [PaymentLinkController::class, 'show'])
-    ->middleware('throttle:30,1')
+    ->middleware(['throttle:30,1', TrackingPrivacyHeaders::class])
     ->name('payment-links.show');
 Route::post('/pagar/{code}/paypal/create', [PaymentLinkController::class, 'createOrder'])
     ->middleware('throttle:checkout')
@@ -157,6 +157,10 @@ Route::prefix('{locale}')
             ->middleware('throttle:checkout')
             ->name('checkout.process');
         Route::get('/checkout/gracias', [CheckoutController::class, 'thanks'])->name('checkout.thanks');
+        // "Pagar ahora" de la página de gracias: redirige al link de pago de una reserva de ESTA sesión.
+        Route::get('/checkout/pagar-reserva/{reference}', [CheckoutController::class, 'payBooking'])
+            ->middleware(['throttle:30,1', TrackingPrivacyHeaders::class])
+            ->name('checkout.pay-booking');
         // Resumen de pago en JSON (montos por modo 100%/50%/despues, metodos, GA4).
         Route::get('/checkout/resumen', [CheckoutController::class, 'summary'])->middleware('throttle:60,1')->name('checkout.summary');
         Route::post('/checkout/paypal/create', [CheckoutController::class, 'paypalCreateOrder'])
@@ -325,6 +329,7 @@ Route::prefix('{locale}')
 
 // Culqi Webhook — outside locale group, CSRF exempt
 Route::post('/webhooks/culqi', [WebhookController::class, 'culqi'])
+    ->middleware('throttle:culqi-webhook')
     ->name('webhooks.culqi')
     ->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
 

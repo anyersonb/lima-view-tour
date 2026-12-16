@@ -8,14 +8,19 @@ use App\Exceptions\UnbookableDateException;
 use App\Models\Booking;
 use App\Models\PaymentLink;
 use App\Exceptions\CulqiChargeDeclinedException;
+use App\Exceptions\CulqiChargeUncertainException;
+use App\Models\PaymentAttempt;
 use App\Services\BalancePaymentService;
 use App\Services\BookingCreationService;
 use App\Services\BookingNotifier;
+use App\Services\CulqiReconciliationService;
+use App\Services\PaymentAlertService;
 use App\Services\PaymentLinkBookingService;
 use App\Services\PaymentService;
 use App\Services\PayPalService;
 use App\Support\CheckoutInfo;
 use App\Support\PaymentPlan;
+use App\Support\BookingTracking;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -59,6 +64,7 @@ class PaymentLinkController extends Controller
         private readonly BalancePaymentService $balance,
         private readonly PaymentService $culqi,
         private readonly PaymentLinkBookingService $linkBookings,
+        private readonly PaymentAlertService $alerts,
     ) {}
 
     /**
@@ -76,9 +82,12 @@ class PaymentLinkController extends Controller
         $this->resolveLocale($request, $link);
 
         if ($link) {
+            $this->tryToResolveUncertainCharge($link);
             $link->checkAndExpire();
             $link->refresh();
         }
+
+        $booking = $link?->isBalance() ? $link->booking : null;
 
         return response()
             ->view('payment-links.show', [
@@ -87,8 +96,16 @@ class PaymentLinkController extends Controller
                 'locale' => app()->getLocale(),
                 // Link de SALDO: la reserva ligada y si todavía se puede cobrar.
                 'isBalance' => (bool) $link?->isBalance(),
-                'booking' => $link?->isBalance() ? $link->booking : null,
+                'booking' => $booking,
                 'balancePayable' => $link ? $link->balanceIsPayable() : false,
+                'beingVerified' => (bool) $link?->isBeingVerified(),
+                // Reserva existente: el link circula por WhatsApp y correo, así que la página solo
+                // muestra los datos del cliente enmascarados. El pago usa los de la reserva.
+                'maskedCustomer' => $booking ? [
+                    'name' => BookingTracking::maskName($booking->customer_name),
+                    'email' => BookingTracking::maskEmail($booking->customer_email),
+                    'phone' => BookingTracking::maskPhone($booking->customer_phone),
+                ] : null,
                 // Tarjeta (Culqi): link suelto y de saldo; el front la pinta si está activa.
                 'culqiEnabled' => $link !== null && CheckoutInfo::paymentMethods()['culqi'],
                 'culqiPublicKey' => config('services.culqi.public_key'),
@@ -129,6 +146,10 @@ class PaymentLinkController extends Controller
         // Link de saldo: la reserva ya no debe tener ESE saldo pendiente => no se crea la orden.
         if (! $link->balanceIsPayable()) {
             return response()->json(['error' => $this->unavailableMessage($link, 'balance_changed')], 422);
+        }
+
+        if ($changed = $this->amountChangedResponse($request, $link)) {
+            return $changed;
         }
 
         // B-6: si ya hay una orden PayPal VIVA (CREATED/APPROVED) para este
@@ -259,6 +280,24 @@ class PaymentLinkController extends Controller
             'customer_phone' => ['nullable', 'string', 'regex:/^\+?\d{7,15}$/'],
         ]);
 
+        // Candado compartido con Culqi (por reserva, o por link si es suelto): nunca dos cobros a la vez.
+        $link = PaymentLink::where('code', $code)->first();
+        $mutex = $link ? Cache::lock($link->chargeLockKey(), 120) : null;
+
+        if ($mutex && ! $mutex->get()) {
+            return response()->json(['success' => false, 'code' => 'in_progress', 'message' => __('checkout_culqi.in_progress')], 409);
+        }
+
+        try {
+            return $this->captureApprovedOrder($code, $validated, $locale);
+        } finally {
+            $mutex?->release();
+        }
+    }
+
+    /** Cuerpo de captureOrder(), ya con el candado de cobro tomado. */
+    private function captureApprovedOrder(string $code, array $validated, string $locale): JsonResponse
+    {
         $orderId = $validated['orderID'];
         // M-3: referencia POR VALOR (&) — si el forceFill()->save() de más
         // abajo revienta DESPUÉS de que PayPal ya capturó el dinero, el
@@ -505,14 +544,20 @@ class PaymentLinkController extends Controller
             return response()->json(['success' => false, 'message' => __('booking.date_outdated')], 422);
         }
 
-        // Un solo cargo en vuelo por link (doble clic / dos pestañas).
-        $mutex = Cache::lock('culqi-link:'.$link->id, 90);
+        if ($changed = $this->amountChangedResponse($request, $link)) {
+            return $changed;
+        }
+
+        // Un solo cobro en vuelo por reserva (o por link suelto): doble clic, dos pestañas, dos links
+        // de la misma reserva o Culqi y PayPal a la vez.
+        $mutex = Cache::lock($link->chargeLockKey(), 120);
         if (! $mutex->get()) {
             return response()->json(['success' => false, 'message' => __('checkout_culqi.in_progress')], 409);
         }
 
         $chargeId = null;
         $buyer = [];
+        $attemptId = PaymentAttempt::newId();
 
         try {
             // Re-lectura bajo el mutex: otra request pudo pagarlo mientras esperaba.
@@ -525,6 +570,10 @@ class PaymentLinkController extends Controller
 
             if (! $link->isBalance() && ! PaymentLinkBookingService::dateIsBookable($link)) {
                 return response()->json(['success' => false, 'message' => __('booking.date_outdated')], 422);
+            }
+
+            if ($changed = $this->amountChangedResponse($request, $link)) {
+                return $changed;
             }
 
             $booking = $link->isBalance() ? $link->booking : null;
@@ -547,6 +596,33 @@ class PaymentLinkController extends Controller
                 default => ['balance', 'Lima View Tours - saldo '.$booking->reference],
             };
 
+            // Constancia ANTES de mandar el cobro: si el proceso muere o la respuesta se pierde, el link
+            // queda "verificando" (nadie puede volver a pagarlo) y el cron averigua qué pasó. El importe
+            // en el WHERE: si el operador lo cambió en este instante, no se cobra el viejo.
+            PaymentAttempt::open($attemptId, [
+                'kind' => 'link',
+                'payment_link_id' => $link->id,
+                'booking_id' => $booking?->id,
+                'amount_cents' => $amountCents,
+                'currency' => 'USD',
+                'buyer_name' => $buyer['name'],
+                'buyer_email' => $buyer['email'],
+                'buyer_phone' => $buyer['phone'],
+            ]);
+
+            $reserved = PaymentLink::whereKey($link->id)->where('status', 'pending')->where('amount', $link->amount)->update([
+                'status' => PaymentLink::VERIFYING,
+                'buyer_name' => $buyer['name'],
+                'buyer_email' => $buyer['email'],
+                'buyer_phone' => $buyer['phone'],
+            ]);
+
+            if ($reserved !== 1) {
+                PaymentAttempt::mark($attemptId, PaymentAttempt::NO_CHARGE);
+
+                return response()->json(['success' => false, 'code' => 'amount_changed', 'message' => __('payment_links.amount_changed')], 409);
+            }
+
             $charge = $this->culqi->createCharge([
                 'amount' => $amountCents,
                 'currency_code' => 'USD',
@@ -558,6 +634,8 @@ class PaymentLinkController extends Controller
                     'locale' => $locale,
                     'kind' => $kind,
                     'booking' => $booking?->reference,
+                    'attempt_id' => $attemptId,
+                    'payment_link_id' => (string) $link->id,
                     'payment_link' => $this->maskCode($link->code),
                     'charged_now' => number_format(PaymentPlan::fromCents($amountCents), 2, '.', ''),
                 ]),
@@ -573,6 +651,7 @@ class PaymentLinkController extends Controller
                     'outcome' => $outcome,
                 ]);
                 $chargeId = null;
+                $this->reopenAfterRejection($link, $attemptId);
 
                 return response()->json([
                     'success' => false,
@@ -595,6 +674,7 @@ class PaymentLinkController extends Controller
                     'buyer_phone' => $buyer['phone'],
                 ])->save();
             });
+            PaymentAttempt::mark($attemptId, PaymentAttempt::CHARGED, $chargeId);
 
             $link->refresh();
 
@@ -608,7 +688,21 @@ class PaymentLinkController extends Controller
                 'customer_phone' => $buyer['phone'],
             ], $locale, false);
 
+        } catch (CulqiChargeUncertainException $e) {
+            // Pudo cobrarse: el link se queda "verificando" y no se invita a reintentar.
+            PaymentAttempt::mark($attemptId, PaymentAttempt::UNCERTAIN, $e->chargeId, $e->getMessage());
+            $what = $link->isBalance() ? 'reserva '.$link->booking?->reference : 'link de pago n.º '.$link->id;
+            $this->alerts->uncertainCharge($attemptId, $what, (float) $link->amount, $buyer, '', $link);
+
+            return response()->json([
+                'success' => false,
+                'code' => 'payment_verifying',
+                'message' => __('payment_links.verifying'),
+                'reference' => $attemptId,
+            ], 202);
+
         } catch (CulqiChargeDeclinedException $e) {
+            $this->reopenAfterRejection($link, $attemptId);
             Log::info('payment_link.culqi_charge.declined', [
                 'code' => $this->maskCode($code),
                 'decline_code' => $e->declineCode,
@@ -637,6 +731,7 @@ class PaymentLinkController extends Controller
                     'buyer_email' => $link->buyer_email ?? ($buyer['email'] ?? null),
                     'buyer_phone' => $link->buyer_phone ?? ($buyer['phone'] ?? null),
                 ], fn ($v) => $v !== null));
+                PaymentAttempt::mark($attemptId, PaymentAttempt::CHARGED, $chargeId);
                 $this->notifyAdminOfCaptureWriteFailure($link->code, null, $chargeId, $e, 'Culqi');
 
                 return response()->json([
@@ -647,11 +742,71 @@ class PaymentLinkController extends Controller
                 ], 200);
             }
 
+            // Acá NO hubo cobro con certeza: todo lo dudoso llega como CulqiChargeUncertainException.
+            $this->reopenAfterRejection($link, $attemptId);
+
             return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 500);
 
         } finally {
             $mutex->release();
         }
+    }
+
+    /** Rechazo cierto (no se cobró): el link vuelve a estar disponible para otro intento. */
+    private function reopenAfterRejection(PaymentLink $link, string $attemptId): void
+    {
+        PaymentAttempt::mark($attemptId, PaymentAttempt::DECLINED);
+        PaymentLink::whereKey($link->id)->where('status', PaymentLink::VERIFYING)->update([
+            'status' => 'pending', 'buyer_name' => null, 'buyer_email' => null, 'buyer_phone' => null,
+        ]);
+    }
+
+    /**
+     * La página manda el importe que está mostrando SOLO para compararlo (el cobro sale siempre de la
+     * BD). Si el operador lo cambió con la página abierta, no se cobra: 409 y que recargue.
+     */
+    private function amountChangedResponse(Request $request, PaymentLink $link): ?JsonResponse
+    {
+        $shown = $request->input('shown_amount_cents');
+
+        if ($shown === null || (is_numeric($shown) && (int) $shown === PaymentPlan::toCents($link->amount))) {
+            return null;
+        }
+
+        $message = __('payment_links.amount_changed');
+
+        return response()->json(['success' => false, 'code' => 'amount_changed', 'message' => $message, 'error' => $message], 409);
+    }
+
+    /**
+     * El cliente vuelve a abrir un link "verificando": se le pregunta a Culqi ahora (máx. 1 vez por
+     * minuto), así no depende solo del cron.
+     */
+    private function tryToResolveUncertainCharge(PaymentLink $link): void
+    {
+        if (! $link->isBeingVerified()) {
+            return;
+        }
+
+        $pending = $link->status === PaymentLink::VERIFYING
+            ? $link
+            : PaymentLink::where('booking_id', $link->booking_id)->where('status', PaymentLink::VERIFYING)->first();
+
+        if ($pending && Cache::add('culqi-reconcile:'.$pending->id, 1, 60)) {
+            app(CulqiReconciliationService::class)->reconcileLink($pending);
+            $link->unsetRelation('booking');
+        }
+    }
+
+    /** Entró un segundo cobro por algo ya pagado: nada de página de éxito normal. El aviso al admin ya salió. */
+    private function duplicateChargeResponse(string $reference): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'code' => 'duplicate_charge',
+            'message' => __('payment_links.duplicate_charge', ['reference' => $reference]),
+            'reference' => $reference,
+        ], 200);
     }
 
     /**
@@ -704,6 +859,10 @@ class PaymentLinkController extends Controller
         try {
             $result = $this->linkBookings->createForPaidLink($link->id, $reference, $validated, $locale);
             $booking = $result['booking'];
+
+            if ($result['duplicate'] ?? false) {
+                return $this->duplicateChargeResponse($reference);
+            }
 
             if ($result['created']) {
                 Log::info('payment_link.paid', [
@@ -775,7 +934,8 @@ class PaymentLinkController extends Controller
         }
 
         // Reserva que estaba pendiente de pago (nunca pagó nada): esto es el PAGO completo, no un saldo.
-        $wasPending = $booking->payment_status === 'pending';
+        // (Si el webhook la liquidó un instante antes, payment_reference ya es este mismo cobro.)
+        $wasPending = $booking->payment_status === 'pending' || $booking->payment_reference === $reference;
 
         try {
             $settledNow = $this->balance->settle($booking, $type, $reference, (float) $link->amount, $link);
@@ -797,6 +957,10 @@ class PaymentLinkController extends Controller
             ], 200);
         }
 
+        if (! $settledNow && ! $this->balance->hasRecorded($booking->fresh() ?? $booking, $reference)) {
+            return $this->duplicateChargeResponse($reference);
+        }
+
         if ($settledNow) {
             Log::info('payment_link.balance_paid', [
                 'code' => $this->maskCode($link->code),
@@ -810,8 +974,9 @@ class PaymentLinkController extends Controller
 
         // B-7: un replay con el code de OTRA persona no debe cargar la reserva
         // ajena en la sesión de quien pregunta (la página de gracias muestra PII).
-        // Quien acaba de pagar (settledNow) es el dueño de la sesión; en un replay se exige el correo de la reserva.
-        $sameOwner = $settledNow || ($payerEmail !== '' && strcasecmp(trim($payerEmail), (string) $booking->customer_email) === 0);
+        // Quien acaba de pagar (paidHere, aunque el webhook lo registrara antes) es el dueño de la sesión; en un replay se exige el correo de la reserva.
+        $paidHere = $settledNow || ! $alreadyPaid;
+        $sameOwner = $paidHere || ($payerEmail !== '' && strcasecmp(trim($payerEmail), (string) $booking->customer_email) === 0);
 
         if ($sameOwner) {
             session()->put('last_bookings', collect([$booking->fresh()])->toArray());
@@ -828,7 +993,7 @@ class PaymentLinkController extends Controller
                 'reference' => $reference,
             ]);
             // Un replay no re-dispara el evento de conversión.
-            session()->put('conversion_pending', $settledNow);
+            session()->put('conversion_pending', $paidHere);
         } else {
             Log::warning('payment_link.capture.replay_email_mismatch', [
                 'code' => $this->maskCode($link->code),
@@ -854,11 +1019,12 @@ class PaymentLinkController extends Controller
         }
 
         return match (true) {
+            $link->isBeingVerified() => __('payment_links.verifying'),
             $reason === 'order_mismatch', $reason === 'amount_mismatch' => __('booking.payment_failed'),
             // Link de saldo cuya reserva ya está pagada => "ya pagado"; si solo cambió el monto => aviso de saldo cambiado.
             $reason === 'balance_changed' && $link->booking?->payment_status === 'paid' => __('payment_links.already_paid'),
             $reason === 'balance_changed' => __('payment_links.balance_changed'),
-            $link->status === 'paid' => __('payment_links.already_paid'),
+            in_array($link->status, ['paid', PaymentLink::BOOKING_DELETED], true) => __('payment_links.already_paid'),
             $link->status === 'cancelled' => __('payment_links.cancelled'),
             $link->status === 'expired' || $link->isPastExpiry() => __('payment_links.expired'),
             default => __('payment_links.not_available'),

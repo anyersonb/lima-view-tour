@@ -372,7 +372,7 @@
     }
     function handleChargeResponse(res, data) {
         if (data.success && data.redirect) { window.location.href = data.redirect; return; }
-        if (data.code === 'payment_captured_booking_pending') { showReviewPanel(data.message, data.reference); return; }
+        if (data.code === 'payment_captured_booking_pending' || data.code === 'payment_verifying') { showReviewPanel(data.message, data.reference); return; }
         if (res.status === 409 && data.code === 'payment_pending_manual_review') { showReviewPanel(data.error || data.message, data.reference); return; }
         if (res.status === 422 && showFieldErrors(data.errors)) return;
         if (data.code === 'date_unavailable') {
@@ -415,7 +415,11 @@
         api(C.checkout.endpoints.culqi_charge, { method: 'POST', body: body }).then(function (r) {
             if (!(r.data.success && r.data.redirect)) setBusy(false);
             handleChargeResponse(r.res, r.data);
-        }).catch(function () { setBusy(false); setStatus(T.culqiFailed, true); });
+        }).catch(function () {
+            // Sin respuesta del servidor: el cobro pudo hacerse. Se bloquea el botón; al recargar, el servidor dice cómo quedó.
+            setBusy(false); C.paymentLock = C.paymentLock || { message: T.culqiUncertain, reference: '' };
+            showReviewPanel(T.culqiUncertain, '');
+        });
     }
     // Callback global que Culqi Checkout v4 invoca al tokenizar la tarjeta.
     window.culqi = function () {

@@ -43,6 +43,13 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping()
             ->runInBackground();
 
+        // Cobros con tarjeta cuya respuesta se perdió: se buscan en Culqi y se resuelven. Sin casos
+        // abiertos no hace ninguna llamada.
+        $schedule->command('payments:reconcile-culqi')
+            ->everyFiveMinutes()
+            ->withoutOverlapping(10)
+            ->runInBackground();
+
         // Red de seguridad de medición: avisa si falta el ID de GA4/GTM (correo máx. 1 vez/24 h)
         $schedule->command('analytics:health')
             ->dailyAt('09:00')

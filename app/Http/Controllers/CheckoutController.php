@@ -3,6 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\CulqiChargeDeclinedException;
+use App\Exceptions\CulqiChargeUncertainException;
+use App\Models\PaymentAttempt;
+use App\Services\GatewayChargeService;
+use App\Services\PaymentAlertService;
 use App\Exceptions\PayPalCardDeclinedException;
 use App\Exceptions\UnbookableDateException;
 use App\Http\Requests\ProcessPaymentRequest;
@@ -843,6 +847,8 @@ class CheckoutController extends Controller
         $snapshotItems = collect();
         $total = 0.0;
         $plan = null;
+        $attemptId = PaymentAttempt::newId();
+        $purchase = [];
 
         try {
             if ($lock = $this->paymentLock->current()) {
@@ -914,6 +920,28 @@ class CheckoutController extends Controller
 
             $snapshotItems = $items;
 
+            // Constancia ANTES de cobrar, en BD y en la sesión (guardada ya mismo): si el proceso muere
+            // o la respuesta se pierde, este mismo comprador no puede volver a cobrarse a ciegas.
+            $purchase = [
+                'items' => $items->values()->all(),
+                'customer' => $customer,
+                'mode' => $plan['mode'],
+                'total' => $plan['total'],
+                'balance' => $plan['balance'],
+                'locale' => $locale,
+            ];
+            PaymentAttempt::open($attemptId, [
+                'kind' => 'checkout',
+                'amount_cents' => $amountCents,
+                'currency' => 'USD',
+                'buyer_name' => $customer['customer_name'],
+                'buyer_email' => $customer['customer_email'],
+                'buyer_phone' => $customer['customer_phone'],
+                'payload' => $purchase,
+            ]);
+            $this->paymentLock->storeUncertain($attemptId, $plan, $customer);
+            $request->session()->save();
+
             $charge = $this->payment->createCharge([
                 'amount' => $amountCents,
                 'currency_code' => 'USD',
@@ -922,6 +950,7 @@ class CheckoutController extends Controller
                 'capture' => true,
                 'description' => mb_substr('Lima View Tours - '.$items->count().' tour(s)', 0, 80),
                 'metadata' => [
+                    'attempt_id' => $attemptId,
                     'locale' => $locale,
                     'travel_date' => (string) $customer['travel_date'],
                     'tour_ids' => mb_substr($items->pluck('tour_id')->filter()->implode(','), 0, 190),
@@ -946,6 +975,7 @@ class CheckoutController extends Controller
                     'action_code' => $charge['action_code'] ?? null,
                 ]);
                 $chargeId = null;
+                $this->closeRejectedAttempt($attemptId);
 
                 return response()->json([
                     'success' => false,
@@ -954,7 +984,9 @@ class CheckoutController extends Controller
                 ], 402);
             }
 
+            PaymentAttempt::mark($attemptId, PaymentAttempt::CHARGED, $chargeId);
             $bookings = $this->finalizeBookings($snapshotItems, $customer, 'culqi', $chargeId, true, datesAlreadyChecked: true, plan: $plan);
+            $this->paymentLock->forget();
 
             $request->session()->put('last_payment', $this->lastPayment('culqi', $plan, $chargeId));
             $request->session()->put('last_bookings', $bookings->toArray());
@@ -965,7 +997,24 @@ class CheckoutController extends Controller
                 'redirect' => route('checkout.thanks', ['locale' => $locale]),
             ]);
 
+        } catch (CulqiChargeUncertainException $e) {
+            // Pudo cobrarse: queda el bloqueo de sesión puesto arriba; el cron averigua qué pasó.
+            PaymentAttempt::mark($attemptId, PaymentAttempt::UNCERTAIN, $e->chargeId, $e->getMessage());
+            app(PaymentAlertService::class)->uncertainCharge($attemptId, 'compra en la web', (float) ($plan['due'] ?? $total), [
+                'name' => $validated['customer_name'],
+                'email' => $validated['customer_email'],
+                'phone' => $validated['customer_phone'],
+            ], GatewayChargeService::describePurchase($purchase));
+
+            return response()->json([
+                'success' => false,
+                'code' => 'payment_verifying',
+                'message' => __('checkout_culqi.verifying', ['reference' => $attemptId]),
+                'reference' => $attemptId,
+            ], 202);
+
         } catch (CulqiChargeDeclinedException $e) {
+            $this->closeRejectedAttempt($attemptId);
             Log::info('checkout.culqi_charge: card declined', [
                 'decline_code' => $e->declineCode,
                 'code' => $e->culqiCode,
@@ -998,6 +1047,8 @@ class CheckoutController extends Controller
                     'currency' => 'USD',
                     'items' => $snapshotItems->values()->all(),
                 ], $validated);
+                PaymentAttempt::mark($attemptId, PaymentAttempt::CHARGED, $chargeId);
+                app(GatewayChargeService::class)->alertCheckoutChargeWithoutBooking(null, $chargeId, (float) ($plan['due'] ?? $total), $purchase);
 
                 return response()->json([
                     'success' => false,
@@ -1007,11 +1058,39 @@ class CheckoutController extends Controller
                 ], 200);
             }
 
+            // Sin cobro con certeza: lo dudoso llega como CulqiChargeUncertainException.
+            $this->closeRejectedAttempt($attemptId);
+
             return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 500);
 
         } finally {
             $mutex->release();
         }
+    }
+
+    /** No se cobró (rechazo cierto): se quita el bloqueo para que pueda intentar con otra tarjeta. */
+    private function closeRejectedAttempt(string $attemptId): void
+    {
+        PaymentAttempt::mark($attemptId, PaymentAttempt::DECLINED);
+
+        if (($this->paymentLock->current()['capture_id'] ?? null) === $attemptId) {
+            $this->paymentLock->forget();
+        }
+    }
+
+    /**
+     * "Pagar ahora" de la página de gracias: lleva al link de pago de una reserva de ESTA sesión. Así el
+     * código del link (la credencial) no aparece en una página donde corre GTM.
+     */
+    public function payBooking(Request $request, string $locale, string $reference): RedirectResponse
+    {
+        $mine = collect($request->session()->get('last_bookings', []))->contains(fn ($b) => ($b['reference'] ?? null) === $reference);
+        $booking = $mine ? \App\Models\Booking::where('reference', $reference)->where('payment_status', 'pending')->first() : null;
+        $link = $booking ? \App\Support\BookingTracking::payLink($booking) : null;
+
+        return $link
+            ? redirect()->to($link->url.'?lang='.$locale)
+            : redirect()->route('checkout.thanks', ['locale' => $locale]);
     }
 
     /**

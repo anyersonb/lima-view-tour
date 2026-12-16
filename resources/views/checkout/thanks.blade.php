@@ -109,7 +109,9 @@
                     @foreach ($bookings as $booking)
                         @php $payLink = $payLinks->get($booking['id'] ?? null); @endphp
                         @if ($payLink)
-                            <a href="{{ $payLink->url }}?lang={{ $locale }}" class="co-btn" data-pay-now>
+                            {{-- Aquí sí corre GTM: la URL del link de pago (su código es la credencial) no puede estar
+                                 en la página. Se llega a ella por una ruta que valida la sesión. --}}
+                            <a href="{{ route('checkout.pay-booking', ['locale' => $locale, 'reference' => $booking['reference']]) }}" class="co-btn" data-pay-now>
                                 {{ __('tracking.pay_now') }} · {{ $usd($payLink->amount) }}@if ($multiPay) · {{ $booking['reference'] }}@endif
                             </a>
                         @endif

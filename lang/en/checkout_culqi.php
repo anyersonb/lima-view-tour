@@ -15,6 +15,8 @@ return [
     'token_missing' => 'We could not read your card details. Please try again.',
     'in_progress' => 'We are already processing your payment. Please wait a few seconds.',
     'charge_failed' => 'We could not complete the card payment. You have not been charged. Please try again or message us on WhatsApp.',
+    'verifying' => 'We are checking whether your payment went through. Please do not pay again for now: if it did, we will contact you to confirm your booking; if it did not, you will be able to try again right here in a few minutes. Our team has been notified. Reference: :reference',
+    'js_uncertain' => 'The connection was lost and we do not know if your payment went through. Please do not pay again yet: reload this page to see the status or message us on WhatsApp.',
     'script_failed' => 'The card form could not be loaded. Check your connection and reload the page.',
     'token_error' => 'We could not validate your card. Check the details and try again.',
     'captured_booking_pending' => 'Your payment was processed, but we had a problem confirming your booking. Our team has been notified and will complete it manually; we will contact you shortly. Please do NOT try to pay again. Keep this reference for any inquiry: :reference',

@@ -13,6 +13,7 @@ use App\Services\BookingCreationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Tests\Concerns\FakesCulqiCharges;
 use Tests\TestCase;
 
 /**
@@ -23,6 +24,7 @@ use Tests\TestCase;
  */
 class PaymentLinkCulqiStandaloneTest extends TestCase
 {
+    use FakesCulqiCharges;
     use RefreshDatabase;
 
     private string $webhookSecret = 'test_webhook_secret_for_phpunit';
@@ -193,7 +195,7 @@ class PaymentLinkCulqiStandaloneTest extends TestCase
         Mail::fake();
         $link = $this->link();
         Http::fake();
-        $lock = \Illuminate\Support\Facades\Cache::lock('culqi-link:'.$link->id, 90);
+        $lock = \Illuminate\Support\Facades\Cache::lock($link->chargeLockKey(), 90);
         $this->assertTrue($lock->get());
 
         $this->pay($link)->assertStatus(409);
@@ -362,6 +364,8 @@ class PaymentLinkCulqiStandaloneTest extends TestCase
 
     private function webhook(string $payload): \Illuminate\Testing\TestResponse
     {
+        $this->fakeCulqiLookup();
+
         return $this->call('POST', route('webhooks.culqi'), [], [], [], [
             'HTTP_X-Culqi-Signature' => hash_hmac('sha256', $payload, $this->webhookSecret),
             'CONTENT_TYPE' => 'application/json',

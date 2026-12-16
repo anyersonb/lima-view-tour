@@ -6,12 +6,17 @@
         $reason = 'not_found';
     } else {
         $link->checkAndExpire();
-        if ($link->status === 'paid') {
+        if (in_array($link->status, ['paid', \App\Models\PaymentLink::BOOKING_DELETED], true)) {
             $reason = 'already_paid';
+        } elseif ($beingVerified ?? false) {
+            // Se mandó un cobro y Culqi no respondió: no se ofrece pagar hasta saber qué pasó.
+            $reason = 'verifying';
         } elseif ($link->status === 'cancelled') {
             $reason = 'cancelled';
         } elseif ($link->status === 'expired' || $link->isPastExpiry()) {
             $reason = 'expired';
+        } elseif ($link->status !== 'pending') {
+            $reason = 'not_available'; // reembolsado, rechazado...
         } elseif (! $link->balanceIsPayable()) {
             // Link de saldo cuya reserva ya se pagó por otra vía (o cambió el saldo): no se ofrece el pago.
             $reason = $link->booking?->payment_status === 'paid' ? 'already_paid' : 'not_available';
@@ -28,6 +33,14 @@
     // <meta name="robots"> conflictivos en el HTML (X-Robots-Tag va aparte,
     // como cabecera, en PaymentLinkController::show()).
     $forceNoindex = true;
+    // El código de la URL es la credencial del link: el layout no carga GTM, GA4 ni Meta, y canonical y
+    // og:url van sin él (mismo trato que /mi-reserva). El selector de idioma usa ?lang= en esta misma URL.
+    $trackingPage = true;
+    $trackingCanonical = url('/pagar');
+    $noAnalytics = true;
+    $langSwitcherAlternates = $link
+        ? collect(['es', 'en', 'pt'])->mapWithKeys(fn ($l) => [$l => route('payment-links.show', ['code' => $link->code, 'lang' => $l])])->all()
+        : null;
     // Locale del SDK de PayPal según el idioma resuelto del link.
     $paypalLocale = ['es' => 'es_PE', 'en' => 'en_US', 'pt' => 'pt_BR'][$locale] ?? 'en_US';
     // PayPal oculto por el admin (Ajustes > Pagos): ver PayPalService::offeredForLink().
@@ -70,6 +83,7 @@
                     @switch($reason)
                         @case('not_found') {{ __('payment_links.not_found_title') }} @break
                         @case('already_paid') {{ __('payment_links.already_paid_title') }} @break
+                        @case('verifying') {{ __('payment_links.verifying_title') }} @break
                         @case('cancelled') {{ __('payment_links.cancelled_title') }} @break
                         @case('expired') {{ __('payment_links.expired_title') }} @break
                         @default {{ __('payment_links.not_available_title') }}
@@ -79,6 +93,7 @@
                     @switch($reason)
                         @case('not_found') {{ __('payment_links.not_found') }} @break
                         @case('already_paid') {{ __('payment_links.already_paid') }} @break
+                        @case('verifying') {{ __('payment_links.verifying') }} @break
                         @case('cancelled') {{ __('payment_links.cancelled') }} @break
                         @case('expired') {{ __('payment_links.expired') }} @break
                         @default {{ __('payment_links.not_available') }}
@@ -130,23 +145,41 @@
                 {{-- Datos del comprador: mínimos para poder crear la reserva y
                      enviar la confirmación. Igual que el checkout, se validan
                      en servidor en captureOrder() — esto es solo UX. --}}
+                @if ($isBalance)
+                {{-- Reserva existente: datos enmascarados (los completos no salen del servidor). --}}
+                <div class="mt-6 grid gap-2 text-sm" data-masked-customer>
+                    @foreach ([[__('checkout.customer_name'), $maskedCustomer['name'] ?? ''], [__('checkout.customer_email'), $maskedCustomer['email'] ?? ''], [__('payment_links.phone_label'), $maskedCustomer['phone'] ?? '']] as [$plLabel, $plValue])
+                        @if ($plValue !== '')
+                        <div class="flex justify-between gap-3">
+                            <span class="text-teal-800/70">{{ $plLabel }}</span>
+                            <b class="text-teal-800">{{ $plValue }}</b>
+                        </div>
+                        @endif
+                    @endforeach
+                    <p class="text-xs text-teal-800/70">{{ __('payment_links.booking_data_note') }}</p>
+                </div>
+                @endif
+                @if (! $isBalance || blank($booking?->customer_email))
                 <div class="mt-6 grid gap-4">
+                    @unless ($isBalance)
                     <div>
                         <label for="pl-name" class="block text-xs font-bold uppercase tracking-wide text-teal-800/70 mb-1">
                             {{ __('checkout.customer_name') }} <span class="text-red-500">*</span>
                         </label>
                         <input type="text" id="pl-name" required maxlength="255"
-                               value="{{ $isBalance ? $link->customer_name : '' }}"
+                               value=""
                                class="w-full h-11 rounded-lg border border-teal-800/20 px-3 text-sm">
                     </div>
+                    @endunless
                     <div>
                         <label for="pl-email" class="block text-xs font-bold uppercase tracking-wide text-teal-800/70 mb-1">
                             {{ __('checkout.customer_email') }} <span class="text-red-500">*</span>
                         </label>
                         <input type="email" id="pl-email" required maxlength="255"
-                               value="{{ $link->customer_email }}"
+                               value="{{ $isBalance ? '' : $link->customer_email }}"
                                class="w-full h-11 rounded-lg border border-teal-800/20 px-3 text-sm">
                     </div>
+                    @unless ($isBalance)
                     <div>
                         <label for="pl-phone" class="block text-xs font-bold uppercase tracking-wide text-teal-800/70 mb-1">
                             {{ __('payment_links.phone_label') }}
@@ -155,7 +188,9 @@
                                value="{{ $link->customer_phone }}"
                                class="w-full h-11 rounded-lg border border-teal-800/20 px-3 text-sm">
                     </div>
+                    @endunless
                 </div>
+                @endif
 
                 <p id="payment-link-msg" class="mt-4 text-sm text-red-600" style="display:none;" role="alert"></p>
 
@@ -212,18 +247,36 @@
         el.style.display = '';
     }
 
+    // Importe que esta página muestra: el servidor solo lo COMPARA (cobra siempre el suyo).
+    const shownAmountCents = {{ \App\Support\PaymentPlan::toCents($link->amount) }};
+
+    // Respuestas tras las que volver a pulsar "pagar" podría cobrar dos veces (o el importe viejo).
+    const STOP_CODES = ['payment_verifying', 'duplicate_charge', 'payment_captured_booking_pending', 'amount_changed'];
+    let stopped = false;
+    function stopPayment() {
+        stopped = true;
+        const btn = document.querySelector('.co-sheet-cta');
+        if (btn) btn.disabled = true;
+        const pp = document.getElementById('paypal-buttons');
+        if (pp) pp.style.display = 'none';
+    }
+
+    // Reserva existente: la página no tiene los campos (usa los datos de la reserva) y no se mandan.
     function collectCustomer() {
-        return {
-            customer_name: document.getElementById('pl-name')?.value.trim() ?? '',
-            customer_email: document.getElementById('pl-email')?.value.trim() ?? '',
-            // Sin espacios, guiones ni paréntesis: el servidor acepta solo dígitos (con + opcional).
-            customer_phone: (document.getElementById('pl-phone')?.value ?? '').replace(/[\s().-]/g, ''),
-        };
+        const out = {};
+        const name = document.getElementById('pl-name');
+        const email = document.getElementById('pl-email');
+        const phone = document.getElementById('pl-phone');
+        if (name) out.customer_name = name.value.trim();
+        if (email) out.customer_email = email.value.trim();
+        // Sin espacios, guiones ni paréntesis: el servidor acepta solo dígitos (con + opcional).
+        if (phone) out.customer_phone = phone.value.replace(/[\s().-]/g, '');
+        return out;
     }
 
     function validateCustomer() {
         const c = collectCustomer();
-        if (!c.customer_name || !c.customer_email) {
+        if (c.customer_name === '' || c.customer_email === '') {
             showMsg(@json(__('ui.fix_errors')));
             return false;
         }
@@ -242,41 +295,44 @@
                 'X-Requested-With': 'XMLHttpRequest',
                 'Accept': 'application/json',
             },
-            body: JSON.stringify({}),
+            body: JSON.stringify({ shown_amount_cents: shownAmountCents }),
         });
         const data = await res.json();
         if (!res.ok || !data.id) {
+            if (data.code === 'amount_changed') { showMsg(data.message); stopPayment(); }
             throw new Error(data.error ?? @json(__('payment_links.js_create_failed')));
         }
         return data.id;
     }
 
     async function ppOnApprove(paypalData) {
-        const customer = collectCustomer();
-        const res = await fetch(captureUrl, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
-                'X-Requested-With': 'XMLHttpRequest',
-                'Accept': 'application/json',
-            },
-            body: JSON.stringify({
-                orderID: paypalData.orderID,
-                customer_name: customer.customer_name,
-                customer_email: customer.customer_email,
-                customer_phone: customer.customer_phone,
-            }),
-        });
-        const data = await res.json();
+        let data;
+        try {
+            const res = await fetch(captureUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json',
+                },
+                body: JSON.stringify({ orderID: paypalData.orderID, ...collectCustomer() }),
+            });
+            data = await res.json();
+        } catch (e) {
+            showMsg(@json(__('payment_links.js_uncertain')));
+            stopPayment();
+            return;
+        }
 
         if (data.success && data.redirect) {
             window.location.href = data.redirect;
             return;
         }
 
-        if (data.code === 'payment_captured_booking_pending') {
+        if (STOP_CODES.includes(data.code)) {
             showMsg(data.message);
+            stopPayment();
             return;
         }
 
@@ -284,6 +340,7 @@
     }
 
     function ppOnError(err) {
+        if (stopped) return; // ya hay un mensaje más preciso en pantalla
         showMsg(@json(__('payment_links.js_paypal_error')));
         console.error('PayPal error:', err);
     }
@@ -300,7 +357,7 @@
         function setBusy(on) { busy = on; btn.disabled = on; label.textContent = on ? @json(__('checkout_culqi.processing')) : original; }
 
         btn.addEventListener('click', function () {
-            if (busy) return;
+            if (busy || stopped) return;
             document.getElementById('payment-link-msg').style.display = 'none';
             if (!validateCustomer()) return;
             if (typeof window.Culqi === 'undefined') { showMsg(@json(__('checkout_culqi.script_failed'))); return; }
@@ -316,18 +373,21 @@
         });
 
         async function charge(tokenId) {
-            const c = collectCustomer();
             let res, data;
             try {
                 res = await fetch(chargeUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '', 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
-                    body: JSON.stringify({ culqi_token: tokenId, customer_name: c.customer_name, customer_email: c.customer_email, customer_phone: c.customer_phone }),
+                    body: JSON.stringify({ culqi_token: tokenId, shown_amount_cents: shownAmountCents, ...collectCustomer() }),
                 });
                 data = await res.json();
-            } catch (e) { setBusy(false); showMsg(@json(__('checkout_culqi.charge_failed'))); return; }
+            } catch (e) {
+                // Sin respuesta del servidor: el cobro pudo hacerse. Nunca "no se te ha cobrado".
+                setBusy(false); showMsg(@json(__('payment_links.js_uncertain'))); stopPayment(); return;
+            }
             if (data.success && data.redirect) { window.location.href = data.redirect; return; }
             setBusy(false);
+            if (STOP_CODES.includes(data.code)) { showMsg(data.message); stopPayment(); return; }
             // 422 de validación de Laravel: primer error de campo; si no, el mensaje del servidor.
             const firstError = data.errors ? Object.values(data.errors)[0]?.[0] : null;
             showMsg(firstError ?? data.message ?? data.error ?? @json(__('checkout_culqi.charge_failed')));

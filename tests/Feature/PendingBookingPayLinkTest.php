@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Tests\Concerns\FakesCulqiCharges;
 use Tests\TestCase;
 
 /**
@@ -28,6 +29,7 @@ use Tests\TestCase;
  */
 class PendingBookingPayLinkTest extends TestCase
 {
+    use FakesCulqiCharges;
     use RefreshDatabase;
 
     private string $webhookSecret = 'test_webhook_secret_for_phpunit';
@@ -313,6 +315,7 @@ class PendingBookingPayLinkTest extends TestCase
         Http::assertSentCount(1);
 
         // El webhook de Culqi llega después: no toca nada.
+        $this->fakeCulqiLookup();
         $payload = json_encode(['type' => 'charge.creation.succeeded', 'data' => ['id' => 'chr_pend_2']]);
         $this->call('POST', route('webhooks.culqi'), [], [], [], [
             'HTTP_X-Culqi-Signature' => hash_hmac('sha256', $payload, $this->webhookSecret),
@@ -334,6 +337,7 @@ class PendingBookingPayLinkTest extends TestCase
         // Cobrado, link con constancia, pero la reserva quedó sin marcar (falló a medias).
         $link->forceFill(['culqi_charge_id' => 'chr_half', 'status' => 'paid', 'paid_at' => now()])->save();
 
+        $this->fakeCulqiLookup();
         $payload = json_encode(['type' => 'charge.succeeded', 'data' => ['id' => 'chr_half']]);
         $this->call('POST', route('webhooks.culqi'), [], [], [], [
             'HTTP_X-Culqi-Signature' => hash_hmac('sha256', $payload, $this->webhookSecret),

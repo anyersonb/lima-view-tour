@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\PaymentAttempt;
 use Illuminate\Support\Carbon;
 
 /**
@@ -71,6 +72,17 @@ class PaymentLockService
     }
 
     /**
+     * Se va a mandar (o se mandó) un cobro con tarjeta y todavía no se sabe el resultado. Se pone ANTES
+     * de llamar a Culqi; lo quita el rechazo cierto, la reserva creada, o current() cuando la
+     * conciliación confirma que no hubo cargo.
+     */
+    public function storeUncertain(string $attemptId, array $plan, array $customer): void
+    {
+        $this->store($attemptId, $attemptId, $plan, $customer);
+        session()->put(self::SESSION_KEY.'.uncertain', true);
+    }
+
+    /**
      * @return array{order_id: string, capture_id: string, snapshot: array, payment_mode: ?string, amount_charged: float|string|null, customer: array, locked_at: string}|null
      */
     public function current(): ?array
@@ -82,6 +94,21 @@ class PaymentLockService
         }
 
         $lockedAt = Carbon::parse($lock['locked_at']);
+
+        // Cobro incierto: manda lo que averiguó la conciliación, no el reloj.
+        if ($lock['uncertain'] ?? false) {
+            $attempt = PaymentAttempt::findByAttemptId($lock['capture_id']);
+
+            if ($attempt && in_array($attempt->status, [PaymentAttempt::NO_CHARGE, PaymentAttempt::DECLINED], true)) {
+                $this->forget();
+
+                return null;
+            }
+
+            if ($attempt && in_array($attempt->status, PaymentAttempt::OPEN, true)) {
+                return $lock;
+            }
+        }
 
         if ($lockedAt->diffInMinutes(now()) > $this->ttlMinutes()) {
             // Expiró por TTL propio: se limpia solo, sin esperar a que
@@ -106,6 +133,10 @@ class PaymentLockService
      */
     public function message(array $lock): string
     {
+        if ($lock['uncertain'] ?? false) {
+            return __('checkout_culqi.verifying', ['reference' => $lock['capture_id']]);
+        }
+
         return 'Ya registramos un pago tuyo que está en revisión manual. '
             .'Por seguridad no podemos iniciar un cobro nuevo. Te contactaremos '
             .'en breve; si tienes prisa, escríbenos con esta referencia: '

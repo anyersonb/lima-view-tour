@@ -43,7 +43,9 @@
     // og:url y como page_path anonimizado de GA; no se emiten hreflang (pentest 28-nov-2026, F3/F8).
     $trackingPage = $trackingPage ?? false;
     $trackingPath = $trackingPath ?? '/mi-reserva';
-    $trackingCanonical = $trackingPage ? url('/'.$locale.$trackingPath) : null;
+    $trackingCanonical = $trackingPage ? ($trackingCanonical ?? url('/'.$locale.$trackingPath)) : null;
+    // Páginas de pago por link (/pagar/{code}): además, ni siquiera GA4.
+    $noAnalytics = $noAnalytics ?? false;
 
 @endphp
 <!DOCTYPE html>
@@ -244,7 +246,7 @@
         });
     </script>
 
-    @if ($gaId)
+    @if ($gaId && ! $noAnalytics)
         <script async src="https://www.googletagmanager.com/gtag/js?id={{ $gaId }}"></script>
         <script>
             gtag('js', new Date());

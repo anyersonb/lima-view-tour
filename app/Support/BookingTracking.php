@@ -343,6 +343,18 @@ final class BookingTracking
 
     // ── Enmascarado de datos personales ─────────────────────────────────────
 
+    /** "Ana María Pérez" => "Ana P***" */
+    public static function maskName(?string $name): string
+    {
+        $parts = preg_split('/\s+/u', trim((string) $name), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return match (count($parts)) {
+            0 => '',
+            1 => mb_substr($parts[0], 0, 1).'***',
+            default => $parts[0].' '.mb_substr(end($parts), 0, 1).'***',
+        };
+    }
+
     public static function maskEmail(?string $email): string
     {
         $email = trim((string) $email);

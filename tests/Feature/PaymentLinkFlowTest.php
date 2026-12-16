@@ -108,7 +108,7 @@ class PaymentLinkFlowTest extends TestCase
         $response = $this->get(route('payment-links.show', ['code' => $link->code]));
 
         $response->assertOk();
-        $response->assertHeader('X-Robots-Tag', 'noindex, nofollow');
+        $response->assertHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
         $this->assertSame(1, substr_count($response->getContent(), '<meta name="robots"'));
         $response->assertDontSee('index,follow', false);
     }
