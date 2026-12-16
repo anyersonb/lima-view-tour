@@ -75,6 +75,14 @@ Route::post('/pagar/{code}/paypal/create', [PaymentLinkController::class, 'creat
 Route::post('/pagar/{code}/paypal/capture', [PaymentLinkController::class, 'captureOrder'])
     ->middleware('throttle:checkout')
     ->name('payment-links.paypal.capture');
+// Errores de la ventana de Culqi / del 3DS reportados por el navegador (solo un registro de log).
+Route::post('/culqi/client-error', \App\Http\Controllers\CulqiClientErrorController::class)
+    ->middleware('throttle:culqi-client-error')
+    ->name('culqi.client-error');
+// Segundo envío del cobro de un link, tras la autenticación 3DS.
+Route::post('/pagar/{code}/culqi/charge-3ds', [PaymentLinkController::class, 'culqiChargeThreeDs'])
+    ->middleware('throttle:checkout-3ds')
+    ->name('payment-links.culqi.charge-3ds');
 // Saldo con tarjeta (Culqi): solo para links purpose=balance.
 Route::post('/pagar/{code}/culqi/charge', [PaymentLinkController::class, 'culqiCharge'])
     ->middleware('throttle:checkout')
@@ -173,6 +181,10 @@ Route::prefix('{locale}')
         Route::post('/checkout/culqi/charge', [CheckoutController::class, 'culqiCharge'])
             ->middleware('throttle:checkout')
             ->name('checkout.culqi.charge');
+        // Segundo envío tras la autenticación 3DS (mismo intento, mismo importe).
+        Route::post('/checkout/culqi/charge-3ds', [CheckoutController::class, 'culqiChargeThreeDs'])
+            ->middleware('throttle:checkout-3ds')
+            ->name('checkout.culqi.charge-3ds');
 
         // ── Páginas institucionales con URL traducida por idioma ──────────
         // Slug por idioma en config/localized_pages.php (propuesta ESPASEO v3).

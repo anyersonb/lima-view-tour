@@ -64,6 +64,10 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->ip());
         });
 
+        // Segundo envío del cobro con 3DS: aparte de 'checkout' para que un cobro con 3DS (2 envíos) no gaste el cupo de reintentos.
+        RateLimiter::for('checkout-3ds', fn (Request $request) => Limit::perMinute(5)->by('3ds|'.$request->ip()));
+        RateLimiter::for('culqi-client-error', fn (Request $request) => Limit::perMinute(10)->by('cce|'.$request->ip()));
+
         // M-4 (docs/payment-links/SECURITY.md): el webhook de PayPal no
         // exige autenticación previa (la firma se valida DESPUÉS de leer el
         // body, y esa validación en sí misma llama a la API de PayPal con

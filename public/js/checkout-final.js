@@ -407,18 +407,45 @@
         });
         window.Culqi.open();
     }
-    function charge(tokenId) {
+    function culqiUncertain() {
+        // Sin respuesta del servidor: el cobro pudo hacerse. Se bloquea el botón; al recargar, el servidor dice cómo quedó.
+        setBusy(false); C.paymentLock = C.paymentLock || { message: T.culqiUncertain, reference: '' };
+        showReviewPanel(T.culqiUncertain, '');
+    }
+    function reportCulqi(stage, err, attemptId) {
+        if (!window.LVTCulqi3DS) return;
+        window.LVTCulqi3DS.report({ url: C.checkout.endpoints.culqi_client_error, flow: 'checkout', stage: stage,
+            code: err && err.code, message: err && err.message, attemptId: attemptId });
+    }
+    function afterCharge(r) {
+        if (!(r.data.success && r.data.redirect)) setBusy(false);
+        handleChargeResponse(r.res, r.data);
+    }
+    function charge(tokenId, deviceId) {
         var c = customer();
         var body = { culqi_token: tokenId, payment_mode: mode(), customer_name: c.customer_name, customer_email: c.customer_email,
             customer_phone: c.customer_phone, pickup_point: c.pickup_point, tour_language: c.tour_language, accept_terms: c.accept_terms };
+        if (deviceId) body.device_id = deviceId;
         if (c.pickup_pending !== undefined) body.pickup_pending = c.pickup_pending;
         api(C.checkout.endpoints.culqi_charge, { method: 'POST', body: body }).then(function (r) {
-            if (!(r.data.success && r.data.redirect)) setBusy(false);
-            handleChargeResponse(r.res, r.data);
-        }).catch(function () {
-            // Sin respuesta del servidor: el cobro pudo hacerse. Se bloquea el botón; al recargar, el servidor dice cómo quedó.
-            setBusy(false); C.paymentLock = C.paymentLock || { message: T.culqiUncertain, reference: '' };
-            showReviewPanel(T.culqiUncertain, '');
+            if (r.data && r.data.code === '3ds_required') return threeDs(tokenId, r.data);
+            afterCharge(r);
+        }).catch(culqiUncertain);
+    }
+    // El banco pide autenticar (3DS): el importe lo fija el servidor (amount_cents) y el segundo envío
+    // referencia el mismo intento (attempt_id) y el mismo token.
+    function threeDs(tokenId, d) {
+        if (!window.LVTCulqi3DS) { setBusy(false); setStatus(T.threeDsFailed, true); return; }
+        setStatus(T.threeDsStarting, false);
+        return window.LVTCulqi3DS.authenticate({ publicKey: C.checkout.culqi_public_key, tokenId: tokenId, amountCents: d.amount_cents, email: customer().customer_email }).then(function (p) {
+            setStatus('');
+            var auth = { eci: p.eci, xid: p.xid, cavv: p.cavv, protocolVersion: p.protocolVersion, directoryServerTransactionId: p.directoryServerTransactionId };
+            return api(C.checkout.endpoints.culqi_charge_3ds, { method: 'POST', body: { culqi_token: tokenId, attempt_id: d.attempt_id, authentication_3DS: auth } })
+                .then(afterCharge).catch(culqiUncertain);
+        }, function (err) {
+            var stage = { '3ds_script': '3ds_script', '3ds_closed': '3ds_closed', '3ds_timeout': '3ds_timeout' }[err && err.code] || '3ds_auth';
+            reportCulqi(stage, err, d.attempt_id);
+            setBusy(false); setStatus(T.threeDsFailed, true);
         });
     }
     // Callback global que Culqi Checkout v4 invoca al tokenizar la tarjeta.
@@ -427,9 +454,11 @@
             var id = window.Culqi.token.id;
             window.Culqi.close();
             setBusy(true);
-            charge(id);
+            // device_finger_print_id de Culqi3DS (null si no carga: se cobra igual, sin él).
+            (window.LVTCulqi3DS ? window.LVTCulqi3DS.device(C.checkout.culqi_public_key) : Promise.resolve(null)).then(function (dev) { charge(id, dev); });
         } else if (window.Culqi && window.Culqi.error) {
             if (window.console) console.error('Culqi token error:', window.Culqi.error.code || window.Culqi.error.type);
+            reportCulqi('token', { code: window.Culqi.error.code || window.Culqi.error.type, message: window.Culqi.error.user_message }, null);
             setStatus(T.culqiTokenError, true);
         }
     };

@@ -19,6 +19,8 @@ use App\Services\PaymentLinkBookingService;
 use App\Services\PaymentService;
 use App\Services\PayPalService;
 use App\Support\CheckoutInfo;
+use App\Support\CulqiThreeDS;
+use Illuminate\Support\Carbon;
 use App\Support\PaymentPlan;
 use App\Support\BookingTracking;
 use Illuminate\Http\JsonResponse;
@@ -110,6 +112,8 @@ class PaymentLinkController extends Controller
                 'culqiEnabled' => $link !== null && CheckoutInfo::paymentMethods()['culqi'],
                 'culqiPublicKey' => config('services.culqi.public_key'),
                 'culqiChargeUrl' => $link ? route('payment-links.culqi.charge', ['code' => $link->code, 'lang' => app()->getLocale()]) : null,
+                'culqiCharge3dsUrl' => $link ? route('payment-links.culqi.charge-3ds', ['code' => $link->code, 'lang' => app()->getLocale()]) : null,
+                'culqiClientErrorUrl' => route('culqi.client-error'),
             ], $link ? 200 : 404)
             ->header('X-Robots-Tag', 'noindex, nofollow');
     }
@@ -523,6 +527,7 @@ class PaymentLinkController extends Controller
             'customer_name' => [$personRule, 'string', 'max:255'],
             'customer_email' => [$personRule, 'email', 'max:255'],
             'customer_phone' => ['nullable', 'string', 'regex:/^\+?\d{7,15}$/'],
+            'device_id' => CulqiThreeDS::deviceRule(),
         ], [
             'culqi_token.required' => __('checkout_culqi.token_missing'),
             'culqi_token.regex' => __('checkout_culqi.token_missing'),
@@ -590,11 +595,13 @@ class PaymentLinkController extends Controller
                 return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 422);
             }
 
-            [$kind, $description] = match (true) {
-                ! $link->isBalance() => ['payment_link', 'Lima View Tours - link de pago'],
-                $booking->payment_status === 'pending' => ['booking_payment', 'Lima View Tours - pago '.$booking->reference],
-                default => ['balance', 'Lima View Tours - saldo '.$booking->reference],
-            };
+            [$kind, $description] = $this->linkChargeKind($link, $booking);
+
+            // Un intento anterior de este link que quedó esperando 3DS ya no se puede reanudar.
+            if (PaymentAttempt::available()) {
+                PaymentAttempt::where('payment_link_id', $link->id)->where('status', PaymentAttempt::AWAITING_3DS)->pluck('attempt_id')
+                    ->each(fn (string $id) => PaymentAttempt::abandonAwaiting($id, 'reemplazado por un intento nuevo'));
+            }
 
             // Constancia ANTES de mandar el cobro: si el proceso muere o la respuesta se pierde, el link
             // queda "verificando" (nadie puede volver a pagarlo) y el cron averigua qué pasó. El importe
@@ -623,40 +630,225 @@ class PaymentLinkController extends Controller
                 return response()->json(['success' => false, 'code' => 'amount_changed', 'message' => __('payment_links.amount_changed')], 409);
             }
 
-            $charge = $this->culqi->createCharge([
+            return $this->submitLinkCharge($request, $link, $code, $attemptId, $buyer, [
+                'amount_cents' => $amountCents,
+                'kind' => $kind,
+                'description' => $description,
+                'booking' => $booking,
+                'locale' => $locale,
+                'token' => $validated['culqi_token'],
+                'device_id' => $validated['device_id'] ?? null,
+                'auth' => null,
+            ]);
+
+        } catch (\Throwable $e) {
+            // Antes de mandar nada a Culqi (el cargo y sus fallos los atiende submitLinkCharge).
+            Log::error('payment_link.culqi_charge.error', ['code' => $this->maskCode($code), 'attempt_id' => $attemptId, 'message' => CulqiThreeDS::scrub($e->getMessage(), 300)]);
+            $this->reopenAfterRejection($link, $attemptId);
+
+            return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 500);
+
+        } finally {
+            $mutex->release();
+        }
+    }
+
+    /**
+     * Segundo envío del cobro de un link, tras la autenticación 3DS. Importe y comprador salen del
+     * intento guardado y deben seguir siendo los del link; token, dispositivo y sesión, los del primer
+     * envío. El link se vuelve a reservar ("verificando") igual que en el primero: si mientras tanto se
+     * pagó por otra vía o cambió el importe, no se cobra.
+     */
+    public function culqiChargeThreeDs(Request $request, string $code): JsonResponse
+    {
+        $locale = $this->resolveLocale($request);
+
+        if (! CheckoutInfo::paymentMethods()['culqi']) {
+            return response()->json(['success' => false, 'message' => __('checkout_culqi.unavailable')], 503);
+        }
+
+        $link = PaymentLink::with(['booking', 'tour'])->where('code', $code)->first();
+
+        if (! $link) {
+            return response()->json(['success' => false, 'message' => __('payment_links.not_found')], 404);
+        }
+
+        $validated = $request->validate(array_merge(CulqiThreeDS::rules(), [
+            'culqi_token' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9_]+$/'],
+        ]), [
+            'culqi_token.required' => __('checkout_culqi.token_missing'),
+            'culqi_token.regex' => __('checkout_culqi.token_missing'),
+        ]);
+
+        $mutex = Cache::lock($link->chargeLockKey(), 120);
+        if (! $mutex->get()) {
+            return response()->json(['success' => false, 'message' => __('checkout_culqi.in_progress')], 409);
+        }
+
+        $attemptId = $validated['attempt_id'];
+        $resumed = false;
+
+        try {
+            $link->refresh();
+            $link->load('booking');
+
+            $attempt = PaymentAttempt::findByAttemptId($attemptId);
+            $meta = is_array($attempt?->payload['threeds'] ?? null) ? $attempt->payload['threeds'] : [];
+
+            $fresh = ! empty($meta['requested_at']) && Carbon::parse($meta['requested_at'])->gt(now()->subMinutes(CulqiThreeDS::TTL_MINUTES));
+            $mine = $attempt && $attempt->kind === 'link' && (int) $attempt->payment_link_id === (int) $link->id
+                && $attempt->status === PaymentAttempt::AWAITING_3DS
+                && hash_equals((string) ($meta['session_hash'] ?? ''), CulqiThreeDS::hash($request->session()->getId()))
+                && hash_equals((string) ($meta['token_hash'] ?? ''), CulqiThreeDS::hash($validated['culqi_token']));
+
+            if (! $mine || ! $fresh) {
+                if ($mine) {
+                    PaymentAttempt::abandonAwaiting($attemptId, '3DS vencido');
+                }
+                Log::error('culqi.3ds_resume_rejected', ['flow' => 'link', 'attempt_id' => $attemptId, 'status' => $attempt?->status, 'expired' => $mine && ! $fresh]);
+
+                return response()->json(['success' => false, 'code' => '3ds_invalid', 'message' => __('checkout_culqi.three_ds_expired')], 409);
+            }
+
+            $booking = $link->isBalance() ? $link->booking : null;
+            $amountCents = PaymentPlan::toCents($link->amount);
+
+            if (! $link->isUsable() || ! $link->balanceIsPayable() || $amountCents <= 0 || $amountCents !== (int) $attempt->amount_cents
+                || (! $link->isBalance() && ! PaymentLinkBookingService::dateIsBookable($link))) {
+                PaymentAttempt::abandonAwaiting($attemptId, 'el link cambió durante el 3DS');
+
+                return response()->json(['success' => false, 'code' => 'amount_changed', 'message' => __('payment_links.amount_changed')], 409);
+            }
+
+            // Mismo comprador que en el primer envío (los datos del request no cuentan).
+            $buyer = ['name' => $attempt->buyer_name, 'email' => $attempt->buyer_email, 'phone' => $attempt->buyer_phone];
+
+            if (! PaymentAttempt::resumeFromThreeDs($attemptId)) {
+                return response()->json(['success' => false, 'message' => __('checkout_culqi.in_progress')], 409);
+            }
+            $resumed = true;
+
+            $reserved = PaymentLink::whereKey($link->id)->where('status', 'pending')->where('amount', $link->amount)->update([
+                'status' => PaymentLink::VERIFYING,
+                'buyer_name' => $buyer['name'],
+                'buyer_email' => $buyer['email'],
+                'buyer_phone' => $buyer['phone'],
+            ]);
+
+            if ($reserved !== 1) {
+                PaymentAttempt::mark($attemptId, PaymentAttempt::NO_CHARGE, null, 'el link ya no estaba disponible tras el 3DS');
+
+                return response()->json(['success' => false, 'code' => 'amount_changed', 'message' => __('payment_links.amount_changed')], 409);
+            }
+
+            [$kind, $description] = $this->linkChargeKind($link, $booking);
+
+            return $this->submitLinkCharge($request, $link, $code, $attemptId, $buyer, [
+                'amount_cents' => $amountCents,
+                'kind' => $kind,
+                'description' => $description,
+                'booking' => $booking,
+                'locale' => $locale,
+                'token' => $validated['culqi_token'],
+                'device_id' => $meta['device_id'] ?? null,
+                'auth' => CulqiThreeDS::authentication($validated),
+            ]);
+
+        } catch (\Throwable $e) {
+            Log::error('payment_link.culqi_charge_3ds.error', ['code' => $this->maskCode($code), 'attempt_id' => $attemptId, 'message' => CulqiThreeDS::scrub($e->getMessage(), 300)]);
+            if ($resumed) {
+                $this->reopenAfterRejection($link, $attemptId);
+            }
+
+            return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 500);
+
+        } finally {
+            $mutex->release();
+        }
+    }
+
+    /** @return array{0: string, 1: string} [kind de la metadata, descripción del cargo] */
+    private function linkChargeKind(PaymentLink $link, ?Booking $booking): array
+    {
+        return match (true) {
+            ! $link->isBalance() => ['payment_link', 'Lima View Tours - link de pago'],
+            $booking->payment_status === 'pending' => ['booking_payment', 'Lima View Tours - pago '.$booking->reference],
+            default => ['balance', 'Lima View Tours - saldo '.$booking->reference],
+        };
+    }
+
+    /**
+     * Manda el cargo del link (primer envío o segundo, con authentication_3DS) y lo cierra según la
+     * respuesta. Se llama con el mutex del link tomado y el link ya en "verificando".
+     *
+     * @param  array{amount_cents: int, kind: string, description: string, booking: ?Booking, locale: string, token: string, device_id: ?string, auth: ?array}  $c
+     */
+    private function submitLinkCharge(Request $request, PaymentLink $link, string $code, string $attemptId, array $buyer, array $c): JsonResponse
+    {
+        $locale = $c['locale'];
+        $amountCents = $c['amount_cents'];
+        $chargeId = null;
+
+        try {
+            $body = [
                 'amount' => $amountCents,
                 'currency_code' => 'USD',
                 'email' => $buyer['email'],
-                'source_id' => $validated['culqi_token'],
+                'source_id' => $c['token'],
                 'capture' => true,
-                'description' => mb_substr($description, 0, 80),
+                'description' => mb_substr($c['description'], 0, 80),
                 'metadata' => array_filter([
                     'locale' => $locale,
-                    'kind' => $kind,
-                    'booking' => $booking?->reference,
+                    'kind' => $c['kind'],
+                    'booking' => $c['booking']?->reference,
                     'attempt_id' => $attemptId,
                     'payment_link_id' => (string) $link->id,
                     'payment_link' => $this->maskCode($link->code),
                     'charged_now' => number_format(PaymentPlan::fromCents($amountCents), 2, '.', ''),
                 ]),
-            ]);
+            ];
+            // Datos reales del comprador (sin inventar dirección/ciudad/país) y el MISMO device id en los dos envíos.
+            if ($antifraud = CulqiThreeDS::antifraud($buyer['name'] ?? null, $buyer['phone'] ?? null, $c['device_id'])) {
+                $body['antifraud_details'] = $antifraud;
+            }
+            if ($c['auth']) {
+                $body['authentication_3DS'] = $c['auth'];
+            }
+
+            $charge = $this->culqi->createCharge($body);
 
             $chargeId = (string) ($charge['id'] ?? '');
             $outcome = $charge['outcome']['type'] ?? null;
+            $review = ($charge['action_code'] ?? null) === 'REVIEW';
 
-            if ($chargeId === '' || $outcome !== 'venta_exitosa' || ($charge['action_code'] ?? null) === 'REVIEW') {
-                Log::warning('payment_link.culqi_charge.not_approved', [
-                    'code' => $this->maskCode($code),
-                    'charge_id' => $chargeId,
-                    'outcome' => $outcome,
+            // REVIEW = el banco pide autenticar (3DS): NO hay cargo. Se guarda el intento como "esperando
+            // 3DS" y el link vuelve a "pendiente" (no hay nada cobrado ni por conciliar); el segundo envío
+            // lo vuelve a reservar con el mismo importe. (El registro de error ya lo dejó PaymentService.)
+            if ($review && $chargeId === '' && $c['auth'] === null && PaymentAttempt::awaitThreeDs($attemptId, [
+                'token_hash' => CulqiThreeDS::hash($c['token']),
+                'session_hash' => CulqiThreeDS::hash($request->session()->getId()),
+                'device_id' => $c['device_id'],
+            ])) {
+                PaymentLink::whereKey($link->id)->where('status', PaymentLink::VERIFYING)->update(['status' => 'pending']);
+
+                return response()->json([
+                    'success' => false,
+                    'code' => '3ds_required',
+                    'attempt_id' => $attemptId,
+                    'amount_cents' => $amountCents,
+                    'message' => __('checkout_culqi.three_ds_required'),
                 ]);
+            }
+
+            // Cargo no aprobado (REVIEW sin poder autenticar, o rechazado con HTTP 200/201).
+            if ($chargeId === '' || $outcome !== PaymentService::OUTCOME_OK || $review) {
                 $chargeId = null;
                 $this->reopenAfterRejection($link, $attemptId);
 
                 return response()->json([
                     'success' => false,
                     'code' => 'card_declined',
-                    'message' => __('checkout_culqi.declined.generic'),
+                    'message' => $review ? __('checkout_culqi.three_ds_failed') : CulqiThreeDS::declineMessageForCharge($charge),
                 ], 402);
             }
 
@@ -703,21 +895,15 @@ class PaymentLinkController extends Controller
 
         } catch (CulqiChargeDeclinedException $e) {
             $this->reopenAfterRejection($link, $attemptId);
-            Log::info('payment_link.culqi_charge.declined', [
-                'code' => $this->maskCode($code),
-                'decline_code' => $e->declineCode,
-            ]);
 
-            $key = 'checkout_culqi.declined.'.($e->declineCode ?? '');
-            $message = ($e->declineCode && Lang::has($key)) ? __($key) : __('checkout_culqi.declined.generic');
-
-            return response()->json(['success' => false, 'code' => 'card_declined', 'message' => $message], 402);
+            return response()->json(['success' => false, 'code' => 'card_declined', 'message' => CulqiThreeDS::declineMessage($e->declineCode, $e->culqiType)], 402);
 
         } catch (\Throwable $e) {
             Log::error('payment_link.culqi_charge.error', [
                 'code' => $this->maskCode($code),
+                'attempt_id' => $attemptId,
                 'charge_id' => $chargeId,
-                'message' => $e->getMessage(),
+                'message' => CulqiThreeDS::scrub($e->getMessage(), 300),
             ]);
 
             if ($chargeId !== null) {
@@ -746,9 +932,6 @@ class PaymentLinkController extends Controller
             $this->reopenAfterRejection($link, $attemptId);
 
             return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 500);
-
-        } finally {
-            $mutex->release();
         }
     }
 

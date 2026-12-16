@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\CulqiChargeDeclinedException;
 use App\Exceptions\CulqiChargeUncertainException;
 use App\Exceptions\CulqiRequestRejectedException;
+use App\Support\CulqiThreeDS;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -44,6 +45,7 @@ class PaymentService
      *   email: string,
      *   source_id: string,
      *   antifraud_details?: array,
+     *   authentication_3DS?: array,
      *   metadata?: array
      * } $data
      * @return array<string, mixed>
@@ -52,7 +54,9 @@ class PaymentService
      */
     public function createCharge(array $data): array
     {
-        $metadata = $data['metadata'] ?? [];
+        // El registro lleva solo el id del intento: la metadata trae nombre del comprador y fechas (PII).
+        $attemptId = is_string($data['metadata']['attempt_id'] ?? null) ? $data['metadata']['attempt_id'] : null;
+        $flow = isset($data['metadata']['payment_link_id']) ? 'link' : 'checkout';
 
         try {
             $response = Http::withToken($this->secretKey)
@@ -61,7 +65,7 @@ class PaymentService
                 ->connectTimeout(10)
                 ->post("{$this->apiUrl}/charges", $data);
         } catch (\Throwable $e) {
-            Log::error('culqi.create_charge.exception', ['message' => $e->getMessage(), 'metadata' => $metadata]);
+            Log::error('culqi.create_charge.exception', ['message' => CulqiThreeDS::scrub($e->getMessage(), 300), 'attempt_id' => $attemptId]);
 
             // cURL 5/6/7: no se resolvió el DNS o no se abrió la conexión => el cargo nunca se mandó.
             if ($e instanceof ConnectionException && preg_match('/cURL error (5|6|7):/', $e->getMessage())) {
@@ -77,14 +81,7 @@ class PaymentService
 
         // 4xx = Culqi rechazó la petición: no hay cargo. (408 = la petición caducó: no se sabe.)
         if ($status >= 400 && $status < 500 && $status !== 408) {
-            Log::error('culqi.create_charge.failed', [
-                'status' => $status,
-                'type' => $body['type'] ?? null,
-                'code' => $body['code'] ?? null,
-                'decline_code' => $body['decline_code'] ?? null,
-                'merchant_message' => $body['merchant_message'] ?? null,
-                'metadata' => $metadata,
-            ]);
+            Log::error('culqi.create_charge.failed', CulqiThreeDS::chargeContext($flow, $attemptId, $body, $status));
 
             // Rechazo de tarjeta: excepción tipada para que el checkout
             // muestre un mensaje claro y deje reintentar. Culqi usa
@@ -96,6 +93,7 @@ class PaymentService
                     'Culqi charge declined: '.($body['user_message'] ?? $body['code'] ?? 'card_error'),
                     $body['decline_code'] ?? null,
                     $body['code'] ?? null,
+                    $body['type'] ?? null,
                 );
             }
 
@@ -107,12 +105,20 @@ class PaymentService
 
         // Legible = pide 3DS (HTTP 200, sin cobrar) o un cargo con id y resultado.
         if (! $response->successful() || (($body['action_code'] ?? null) !== 'REVIEW' && ($id === '' || $outcome === ''))) {
-            Log::error('culqi.create_charge.uncertain', ['status' => $status, 'charge_id' => $id, 'metadata' => $metadata]);
+            Log::error('culqi.create_charge.uncertain', ['status' => $status, 'charge_id' => $id, 'attempt_id' => $attemptId]);
 
             throw new CulqiChargeUncertainException('Culqi answered HTTP '.$status.' without a readable result', $id !== '' ? $id : null);
         }
 
-        Log::info('culqi.create_charge.success', ['charge_id' => $id, 'metadata' => $metadata]);
+        // REVIEW (pide 3DS) o un cargo creado pero NO aprobado (HTTP 200/201 con otro outcome): en PROD
+        // (LOG_LEVEL=error) tiene que verse. Antes solo salía un warning y quedaba invisible.
+        if (($body['action_code'] ?? null) === 'REVIEW' || $outcome !== self::OUTCOME_OK) {
+            CulqiThreeDS::logNotApproved($flow, $attemptId, $body, $status);
+
+            return $body;
+        }
+
+        Log::info('culqi.create_charge.success', ['charge_id' => $id, 'attempt_id' => $attemptId]);
 
         return $body;
     }

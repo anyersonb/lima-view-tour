@@ -16,6 +16,7 @@ class CulqiChargeDeclinedException extends RuntimeException
         string $message,
         public readonly ?string $declineCode = null,
         public readonly ?string $culqiCode = null,
+        public readonly ?string $culqiType = null,
     ) {
         parent::__construct($message);
     }

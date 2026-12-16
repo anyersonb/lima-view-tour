@@ -223,6 +223,9 @@
 @if ($culqiEnabled ?? false)
 <link rel="stylesheet" href="{{ asset('css/checkout.css') }}?v=20261202a">
 <script src="https://checkout.culqi.com/js/v4"></script>
+{{-- Culqi3DS (https://docs.culqi.com/es/documentacion/culqi-3ds/v1/configuracion): autenticación 3DS + device id --}}
+<script src="https://3ds.culqi.com" defer></script>
+<script src="{{ asset('js/culqi-3ds.js') }}?v=20261216a" defer></script>
 @endif
 @if ($paypalOffered)
 <script
@@ -373,19 +376,36 @@
             Culqi.open();
         });
 
+        const charge3dsUrl = @json($culqiCharge3dsUrl);
+        const reportUrl = @json($culqiClientErrorUrl);
+        let tokenEmail = ''; // correo que el cliente escribió en la ventana de Culqi (si la página no lo trae)
+        const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content ?? '';
+        const lib3ds = () => window.LVTCulqi3DS;
+        function report(stage, err, attemptId) {
+            lib3ds()?.report({ url: reportUrl, flow: 'link', stage: stage, code: err && err.code, message: err && err.message, attemptId: attemptId });
+        }
+
+        async function post(url, payload) {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf(), 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            return await res.json();
+        }
+
         async function charge(tokenId) {
-            let res, data;
+            let data;
             try {
-                res = await fetch(chargeUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '', 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
-                    body: JSON.stringify({ culqi_token: tokenId, shown_amount_cents: shownAmountCents, ...collectCustomer() }),
-                });
-                data = await res.json();
+                // device_finger_print_id de Culqi3DS (null si no carga: se cobra igual, sin él).
+                const deviceId = lib3ds() ? await lib3ds().device(@json($culqiPublicKey)) : null;
+                data = await post(chargeUrl, { culqi_token: tokenId, shown_amount_cents: shownAmountCents, device_id: deviceId || undefined, ...collectCustomer() });
+                if (data.code === '3ds_required') data = await threeDs(tokenId, data);
             } catch (e) {
                 // Sin respuesta del servidor: el cobro pudo hacerse. Nunca "no se te ha cobrado".
                 setBusy(false); showMsg(@json(__('payment_links.js_uncertain'))); stopPayment(); return;
             }
+            if (data === null) return; // 3DS no completado: ya se mostró el aviso
             if (data.success && data.redirect) { window.location.href = data.redirect; return; }
             setBusy(false);
             if (STOP_CODES.includes(data.code)) { showMsg(data.message); stopPayment(); return; }
@@ -394,9 +414,32 @@
             showMsg(firstError ?? data.message ?? data.error ?? @json(__('checkout_culqi.charge_failed')));
         }
 
+        // El banco pide autenticar (3DS). El importe lo fija el servidor; el segundo envío referencia
+        // el mismo intento y el mismo token. Devuelve la respuesta del 2.º envío, o null si no se completó.
+        async function threeDs(tokenId, d) {
+            if (!lib3ds()) { setBusy(false); showMsg(@json(__('checkout_culqi.three_ds_failed'))); return null; }
+            showMsg(@json(__('checkout_culqi.three_ds_starting')));
+            let p;
+            try {
+                p = await lib3ds().authenticate({ publicKey: @json($culqiPublicKey), tokenId: tokenId, amountCents: d.amount_cents, email: tokenEmail || collectCustomer().customer_email || '' });
+            } catch (err) {
+                const known = ['3ds_script', '3ds_closed', '3ds_timeout'];
+                report(known.includes(err && err.code) ? err.code : '3ds_auth', err, d.attempt_id);
+                setBusy(false); showMsg(@json(__('checkout_culqi.three_ds_failed'))); return null;
+            }
+            document.getElementById('payment-link-msg').style.display = 'none';
+            return await post(charge3dsUrl, {
+                culqi_token: tokenId, attempt_id: d.attempt_id,
+                authentication_3DS: { eci: p.eci, xid: p.xid, cavv: p.cavv, protocolVersion: p.protocolVersion, directoryServerTransactionId: p.directoryServerTransactionId },
+            });
+        }
+
         window.culqi = function () {
-            if (window.Culqi && Culqi.token) { const id = Culqi.token.id; Culqi.close(); setBusy(true); charge(id); }
-            else if (window.Culqi && Culqi.error) { showMsg(@json(__('checkout_culqi.token_error'))); }
+            if (window.Culqi && Culqi.token) { const id = Culqi.token.id; tokenEmail = String(Culqi.token.email || ''); Culqi.close(); setBusy(true); charge(id); }
+            else if (window.Culqi && Culqi.error) {
+                report('token', { code: Culqi.error.code || Culqi.error.type, message: Culqi.error.user_message }, null);
+                showMsg(@json(__('checkout_culqi.token_error')));
+            }
         };
     })();
     @endif

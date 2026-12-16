@@ -62,6 +62,8 @@ class CheckoutPayment
                 'summary' => route('checkout.summary', ['locale' => $locale]),
                 'process_later' => route('checkout.process', ['locale' => $locale]),
                 'culqi_charge' => route('checkout.culqi.charge', ['locale' => $locale]),
+                'culqi_charge_3ds' => route('checkout.culqi.charge-3ds', ['locale' => $locale]),
+                'culqi_client_error' => route('culqi.client-error'),
                 'paypal_create' => route('checkout.paypal.create', ['locale' => $locale]),
                 'paypal_capture' => route('checkout.paypal.capture', ['locale' => $locale]),
                 'thanks' => route('checkout.thanks', ['locale' => $locale]),

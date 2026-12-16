@@ -18,6 +18,8 @@ use App\Services\CartService;
 use App\Services\PaymentLockService;
 use App\Services\PaymentService;
 use App\Services\PayPalService;
+use App\Support\CulqiThreeDS;
+use Illuminate\Support\Carbon;
 use App\Support\BookingCalendar;
 use App\Support\CheckoutPayment;
 use App\Support\PaymentPlan;
@@ -825,6 +827,7 @@ class CheckoutController extends Controller
             'notes' => ['nullable', 'string', 'max:1000'],
             'tour_language' => ['nullable', 'string', Rule::in(TourLanguage::CODES)],
             'accept_terms' => ['required', 'accepted'],
+            'device_id' => CulqiThreeDS::deviceRule(),
         ], array_merge(BookingCalendar::dateMessages(), [
             'customer_phone.regex' => __('checkout_paypal.phone_invalid'),
             'customer_phone.required' => __('checkout_paypal.phone_invalid'),
@@ -843,12 +846,7 @@ class CheckoutController extends Controller
             return response()->json(['success' => false, 'message' => __('checkout_culqi.in_progress')], 409);
         }
 
-        $chargeId = null;
-        $snapshotItems = collect();
-        $total = 0.0;
-        $plan = null;
         $attemptId = PaymentAttempt::newId();
-        $purchase = [];
 
         try {
             if ($lock = $this->paymentLock->current()) {
@@ -918,8 +916,6 @@ class CheckoutController extends Controller
                 return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 422);
             }
 
-            $snapshotItems = $items;
-
             // Constancia ANTES de cobrar, en BD y en la sesión (guardada ya mismo): si el proceso muere
             // o la respuesta se pierde, este mismo comprador no puede volver a cobrarse a ciegas.
             $purchase = [
@@ -929,7 +925,12 @@ class CheckoutController extends Controller
                 'total' => $plan['total'],
                 'balance' => $plan['balance'],
                 'locale' => $locale,
+                'cart_signature' => self::cartSignature($items),
             ];
+            // Un intento anterior de esta sesión que quedó esperando 3DS ya no se puede reanudar.
+            if ($previous = $request->session()->pull(CulqiThreeDS::SESSION_KEY)) {
+                PaymentAttempt::abandonAwaiting((string) $previous, 'reemplazado por un intento nuevo');
+            }
             PaymentAttempt::open($attemptId, [
                 'kind' => 'checkout',
                 'amount_cents' => $amountCents,
@@ -942,11 +943,163 @@ class CheckoutController extends Controller
             $this->paymentLock->storeUncertain($attemptId, $plan, $customer);
             $request->session()->save();
 
-            $charge = $this->payment->createCharge([
+            return $this->submitCulqiCharge($request, $locale, $attemptId, [
+                'items' => $items,
+                'customer' => $customer,
+                'plan' => $plan,
+                'purchase' => $purchase,
+                'token' => $validated['culqi_token'],
+                'device_id' => $validated['device_id'] ?? null,
+                'auth' => null,
+            ]);
+
+        } catch (\Throwable $e) {
+            // Antes de mandar nada a Culqi (el cargo y sus fallos los atiende submitCulqiCharge).
+            Log::error('checkout.culqi_charge.error', ['message' => CulqiThreeDS::scrub($e->getMessage(), 300), 'attempt_id' => $attemptId]);
+            $this->closeRejectedAttempt($attemptId);
+
+            return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 500);
+
+        } finally {
+            $mutex->release();
+        }
+    }
+
+    /**
+     * Segundo envío del cobro con tarjeta, tras la autenticación 3DS. Solo reanuda un intento que
+     * quedó "esperando 3DS": el importe, el comprador y lo comprado salen del intento guardado (no del
+     * request), y el token, el dispositivo y la sesión deben ser los del primer envío.
+     */
+    public function culqiChargeThreeDs(Request $request, string $locale): JsonResponse
+    {
+        if (! config('services.culqi.enabled') || ! config('services.culqi.public_key') || ! config('services.culqi.secret_key')) {
+            return response()->json(['success' => false, 'message' => __('checkout_culqi.unavailable')], 503);
+        }
+
+        $validated = $request->validate(array_merge(CulqiThreeDS::rules(), [
+            'culqi_token' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9_]+$/'],
+        ]), [
+            'culqi_token.required' => __('checkout_culqi.token_missing'),
+            'culqi_token.regex' => __('checkout_culqi.token_missing'),
+        ]);
+
+        $mutex = Cache::lock('culqi-charge:'.$request->session()->getId(), 90);
+        if (! $mutex->get()) {
+            return response()->json(['success' => false, 'message' => __('checkout_culqi.in_progress')], 409);
+        }
+
+        $attemptId = $validated['attempt_id'];
+        $resumed = false;
+
+        try {
+            if ($lock = $this->paymentLock->current()) {
+                return response()->json($this->paymentLock->blockedResponsePayload($lock), 409);
+            }
+
+            $attempt = PaymentAttempt::findByAttemptId($attemptId);
+            $meta = is_array($attempt?->payload['threeds'] ?? null) ? $attempt->payload['threeds'] : [];
+
+            $fresh = ! empty($meta['requested_at']) && Carbon::parse($meta['requested_at'])->gt(now()->subMinutes(CulqiThreeDS::TTL_MINUTES));
+            $mine = $attempt && $attempt->kind === 'checkout' && $attempt->status === PaymentAttempt::AWAITING_3DS
+                && hash_equals((string) ($meta['session_hash'] ?? ''), CulqiThreeDS::hash($request->session()->getId()))
+                && hash_equals((string) ($meta['token_hash'] ?? ''), CulqiThreeDS::hash($validated['culqi_token']));
+
+            if (! $mine || ! $fresh) {
+                if ($mine) {
+                    PaymentAttempt::abandonAwaiting($attemptId, '3DS vencido');
+                }
+                Log::error('culqi.3ds_resume_rejected', ['flow' => 'checkout', 'attempt_id' => $attemptId, 'status' => $attempt?->status, 'expired' => $mine && ! $fresh]);
+
+                return response()->json(['success' => false, 'code' => '3ds_invalid', 'message' => __('checkout_culqi.three_ds_expired')], 409);
+            }
+
+            $purchase = (array) $attempt->payload;
+            $items = collect((array) ($purchase['items'] ?? []));
+            $customer = (array) ($purchase['customer'] ?? []);
+            $plan = PaymentPlan::split($purchase['total'] ?? 0, (string) ($purchase['mode'] ?? ''));
+
+            // Mismo importe que se guardó al empezar, y el carrito sigue siendo esta compra.
+            $cartNow = $this->cart->items();
+            $sameCart = $cartNow->isNotEmpty()
+                && ($purchase['cart_signature'] ?? null) === self::cartSignature($cartNow)
+                && PaymentPlan::split($this->cart->total(), (string) $purchase['mode'])['due_cents'] === $plan['due_cents'];
+
+            if ($items->isEmpty() || $plan['due_cents'] <= 0 || $plan['due_cents'] !== (int) $attempt->amount_cents || ! $sameCart) {
+                PaymentAttempt::abandonAwaiting($attemptId, 'el carrito cambió durante el 3DS');
+
+                return response()->json(['success' => false, 'code' => 'cart_changed', 'message' => __('checkout_culqi.three_ds_cart_changed')], 409);
+            }
+
+            // La fecha pudo vencer o bloquearse mientras el cliente se autenticaba.
+            $blocked = $items->contains(fn ($i) => BlockedDate::isBlocked($i['travel_date'] ?? $customer['travel_date'], $i['tour_id'] ?? null));
+            if ($blocked || BookingCalendar::unbookableItems($items, $customer['travel_date']) !== []) {
+                PaymentAttempt::abandonAwaiting($attemptId, 'fecha no disponible tras el 3DS');
+
+                return response()->json(['success' => false, 'code' => 'date_unavailable', 'message' => __('booking.date_blocked')], 422);
+            }
+
+            // Una sola reanudación posible (atómico): un reenvío del mismo 3DS no cobra dos veces.
+            if (! PaymentAttempt::resumeFromThreeDs($attemptId)) {
+                return response()->json(['success' => false, 'message' => __('checkout_culqi.in_progress')], 409);
+            }
+            $resumed = true;
+            $request->session()->forget(CulqiThreeDS::SESSION_KEY);
+
+            $this->paymentLock->storeUncertain($attemptId, $plan, $customer);
+            $request->session()->save();
+
+            return $this->submitCulqiCharge($request, $locale, $attemptId, [
+                'items' => $items,
+                'customer' => $customer,
+                'plan' => $plan,
+                'purchase' => $purchase,
+                'token' => $validated['culqi_token'],
+                'device_id' => $meta['device_id'] ?? null,
+                'auth' => CulqiThreeDS::authentication($validated),
+            ]);
+
+        } catch (\Throwable $e) {
+            Log::error('checkout.culqi_charge_3ds.error', ['message' => CulqiThreeDS::scrub($e->getMessage(), 300), 'attempt_id' => $attemptId]);
+            if ($resumed) {
+                $this->closeRejectedAttempt($attemptId);
+            }
+
+            return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 500);
+
+        } finally {
+            $mutex->release();
+        }
+    }
+
+    /** Huella de lo que hay en el carrito: si cambia entre el primer y el segundo envío, no se cobra. */
+    private static function cartSignature(Collection $items): string
+    {
+        return CulqiThreeDS::hash((string) json_encode($items->map(fn ($i) => [
+            $i['tour_id'] ?? null, $i['travel_date'] ?? null, (int) ($i['adults'] ?? 0), (int) ($i['children'] ?? 0), round((float) ($i['subtotal'] ?? 0), 2),
+        ])->values()->all()));
+    }
+
+    /**
+     * Manda el cargo a Culqi (primer envío o segundo, con authentication_3DS) y cierra el intento según
+     * lo que responda. Se llama con el mutex de la sesión tomado y el bloqueo "incierto" ya puesto.
+     *
+     * @param  array{items: Collection, customer: array, plan: array, purchase: array, token: string, device_id: ?string, auth: ?array}  $c
+     */
+    private function submitCulqiCharge(Request $request, string $locale, string $attemptId, array $c): JsonResponse
+    {
+        $items = $c['items'];
+        $customer = $c['customer'];
+        $plan = $c['plan'];
+        $purchase = $c['purchase'];
+        $amountCents = $plan['due_cents'];
+        $chargeId = null;
+
+        try {
+            $body = [
                 'amount' => $amountCents,
                 'currency_code' => 'USD',
                 'email' => $customer['customer_email'],
-                'source_id' => $validated['culqi_token'],
+                'source_id' => $c['token'],
                 'capture' => true,
                 'description' => mb_substr('Lima View Tours - '.$items->count().' tour(s)', 0, 80),
                 'metadata' => [
@@ -961,31 +1114,47 @@ class CheckoutController extends Controller
                     'charged_now' => number_format($plan['due'], 2, '.', ''),
                     'balance' => number_format($plan['balance'], 2, '.', ''),
                 ],
-            ]);
+            ];
+            // Datos reales del comprador (sin inventar dirección/ciudad/país) y el MISMO device id en los dos envíos.
+            if ($antifraud = CulqiThreeDS::antifraud($customer['customer_name'], $customer['customer_phone'], $c['device_id'])) {
+                $body['antifraud_details'] = $antifraud;
+            }
+            if ($c['auth']) {
+                $body['authentication_3DS'] = $c['auth'];
+            }
+
+            $charge = $this->payment->createCharge($body);
 
             $chargeId = (string) ($charge['id'] ?? '');
             $outcome = $charge['outcome']['type'] ?? null;
 
-            // Cargo creado pero NO aprobado (p.ej. requiere 3DS/revisión): no
-            // se reserva; el comprador reintenta con otra tarjeta.
-            if ($chargeId === '' || $outcome !== 'venta_exitosa' || ($charge['action_code'] ?? null) === 'REVIEW') {
-                Log::warning('checkout.culqi_charge: charge not approved', [
-                    'charge_id' => $chargeId,
-                    'outcome' => $outcome,
-                    'action_code' => $charge['action_code'] ?? null,
+            // REVIEW sin cargo (Culqi no devuelve id) = el banco pide autenticar (3DS): NO hay cargo. Primer envío: se guarda el intento
+            // como "esperando 3DS" y el navegador lanza Culqi3DS. (El registro de error ya lo dejó PaymentService.)
+            if (($charge['action_code'] ?? null) === 'REVIEW' && $chargeId === '' && $c['auth'] === null && $this->awaitThreeDs($request, $attemptId, $c)) {
+                return response()->json([
+                    'success' => false,
+                    'code' => '3ds_required',
+                    'attempt_id' => $attemptId,
+                    'amount_cents' => $amountCents,
+                    'message' => __('checkout_culqi.three_ds_required'),
                 ]);
+            }
+
+            // Cargo no aprobado (REVIEW sin poder autenticar, o rechazado con HTTP 200/201): no se reserva.
+            if ($chargeId === '' || $outcome !== PaymentService::OUTCOME_OK || ($charge['action_code'] ?? null) === 'REVIEW') {
+                $review = ($charge['action_code'] ?? null) === 'REVIEW';
                 $chargeId = null;
                 $this->closeRejectedAttempt($attemptId);
 
                 return response()->json([
                     'success' => false,
                     'code' => 'card_declined',
-                    'message' => __('checkout_culqi.declined.generic'),
+                    'message' => $review ? __('checkout_culqi.three_ds_failed') : CulqiThreeDS::declineMessageForCharge($charge),
                 ], 402);
             }
 
             PaymentAttempt::mark($attemptId, PaymentAttempt::CHARGED, $chargeId);
-            $bookings = $this->finalizeBookings($snapshotItems, $customer, 'culqi', $chargeId, true, datesAlreadyChecked: true, plan: $plan);
+            $bookings = $this->finalizeBookings($items, $customer, 'culqi', $chargeId, true, datesAlreadyChecked: true, plan: $plan);
             $this->paymentLock->forget();
 
             $request->session()->put('last_payment', $this->lastPayment('culqi', $plan, $chargeId));
@@ -1000,10 +1169,10 @@ class CheckoutController extends Controller
         } catch (CulqiChargeUncertainException $e) {
             // Pudo cobrarse: queda el bloqueo de sesión puesto arriba; el cron averigua qué pasó.
             PaymentAttempt::mark($attemptId, PaymentAttempt::UNCERTAIN, $e->chargeId, $e->getMessage());
-            app(PaymentAlertService::class)->uncertainCharge($attemptId, 'compra en la web', (float) ($plan['due'] ?? $total), [
-                'name' => $validated['customer_name'],
-                'email' => $validated['customer_email'],
-                'phone' => $validated['customer_phone'],
+            app(PaymentAlertService::class)->uncertainCharge($attemptId, 'compra en la web', (float) $plan['due'], [
+                'name' => $customer['customer_name'],
+                'email' => $customer['customer_email'],
+                'phone' => $customer['customer_phone'],
             ], GatewayChargeService::describePurchase($purchase));
 
             return response()->json([
@@ -1015,40 +1184,36 @@ class CheckoutController extends Controller
 
         } catch (CulqiChargeDeclinedException $e) {
             $this->closeRejectedAttempt($attemptId);
-            Log::info('checkout.culqi_charge: card declined', [
-                'decline_code' => $e->declineCode,
-                'code' => $e->culqiCode,
-            ]);
 
-            $key = 'checkout_culqi.declined.'.($e->declineCode ?? '');
-            $message = ($e->declineCode && Lang::has($key)) ? __($key) : __('checkout_culqi.declined.generic');
-
-            return response()->json(['success' => false, 'code' => 'card_declined', 'message' => $message], 402);
+            return response()->json([
+                'success' => false,
+                'code' => 'card_declined',
+                'message' => CulqiThreeDS::declineMessage($e->declineCode, $e->culqiType),
+            ], 402);
 
         } catch (\Throwable $e) {
             Log::error('checkout.culqi_charge.error', [
-                'message' => $e->getMessage(),
+                'message' => CulqiThreeDS::scrub($e->getMessage(), 300),
+                'attempt_id' => $attemptId,
                 'charge_id' => $chargeId,
-                'amount' => $plan['due'] ?? $total,
-                'payment_mode' => $plan['mode'] ?? null,
+                'amount' => $plan['due'],
+                'payment_mode' => $plan['mode'],
                 'currency' => 'USD',
-                'email' => $validated['customer_email'] ?? null,
-                'items' => $snapshotItems->values()->all(),
             ]);
 
             if ($chargeId !== null) {
                 // Dinero cobrado sin reserva: bloqueo y revisión manual (igual
                 // que PayPal). No invita a reintentar: cobraría dos veces.
                 $this->paymentLock->store($chargeId, $chargeId, [
-                    'total' => $plan['total'] ?? $total,
-                    'due' => $plan['due'] ?? $total,
+                    'total' => $plan['total'],
+                    'due' => $plan['due'],
                     'balance' => $plan['balance'] ?? 0.0,
                     'mode' => $plan['mode'] ?? PaymentPlan::FULL,
                     'currency' => 'USD',
-                    'items' => $snapshotItems->values()->all(),
-                ], $validated);
+                    'items' => $items->values()->all(),
+                ], $customer);
                 PaymentAttempt::mark($attemptId, PaymentAttempt::CHARGED, $chargeId);
-                app(GatewayChargeService::class)->alertCheckoutChargeWithoutBooking(null, $chargeId, (float) ($plan['due'] ?? $total), $purchase);
+                app(GatewayChargeService::class)->alertCheckoutChargeWithoutBooking(null, $chargeId, (float) $plan['due'], $purchase);
 
                 return response()->json([
                     'success' => false,
@@ -1062,10 +1227,24 @@ class CheckoutController extends Controller
             $this->closeRejectedAttempt($attemptId);
 
             return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 500);
-
-        } finally {
-            $mutex->release();
         }
+    }
+
+    /** Deja el intento "esperando 3DS" ligado a token, dispositivo y sesión, y suelta el bloqueo (no hay cargo). */
+    private function awaitThreeDs(Request $request, string $attemptId, array $c): bool
+    {
+        $saved = PaymentAttempt::awaitThreeDs($attemptId, [
+            'token_hash' => CulqiThreeDS::hash($c['token']),
+            'session_hash' => CulqiThreeDS::hash($request->session()->getId()),
+            'device_id' => $c['device_id'],
+        ]);
+
+        if ($saved) {
+            $this->paymentLock->forget();
+            $request->session()->put(CulqiThreeDS::SESSION_KEY, $attemptId);
+        }
+
+        return $saved;
     }
 
     /** No se cobró (rechazo cierto): se quita el bloqueo para que pueda intentar con otra tarjeta. */

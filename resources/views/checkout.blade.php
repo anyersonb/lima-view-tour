@@ -487,6 +487,8 @@
             'culqiScriptFail' => __('checkout_culqi.script_failed'),
             'culqiTokenError' => __('checkout_culqi.token_error'),
             'culqiUncertain' => __('checkout_culqi.js_uncertain'),
+            'threeDsStarting' => __('checkout_culqi.three_ds_starting'),
+            'threeDsFailed' => __('checkout_culqi.three_ds_failed'),
             'paypalError' => __('checkout_ui.paypal_error'),
             'paypalCreateFailed' => __('checkout_paypal.create_order_failed'),
             'paymentFailed' => __('booking.payment_failed'),
@@ -497,10 +499,13 @@
 @if ($cfConfig['culqi'])
 {{-- Culqi Checkout v4 (https://docs.culqi.com/es/documentacion/checkout/v4) --}}
 <script src="https://checkout.culqi.com/js/v4" defer></script>
+{{-- Culqi3DS (https://docs.culqi.com/es/documentacion/culqi-3ds/v1/configuracion): autenticación 3DS + device id --}}
+<script src="https://3ds.culqi.com" defer></script>
+<script src="{{ asset('js/culqi-3ds.js') }}?v=20261216a" defer></script>
 @endif
 @if ($cfConfig['paypal'])
 <script src="https://www.paypal.com/sdk/js?client-id={{ $paypalClientId }}&currency=USD&intent=capture&locale={{ $paypalLocale }}&components=buttons&disable-funding=card,credit,paylater" data-namespace="paypal_sdk" defer></script>
 @endif
 <script>window.LVT_CF = {!! json_encode($cfConfig, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!};</script>
-<script src="{{ asset('js/checkout-final.js') }}?v=20261216a" defer></script>
+<script src="{{ asset('js/checkout-final.js') }}?v=20261216b" defer></script>
 @endpush

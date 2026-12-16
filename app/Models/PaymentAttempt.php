@@ -22,6 +22,13 @@ class PaymentAttempt extends Model
 
     public const DECLINED = 'declined';
 
+    /**
+     * Culqi respondió REVIEW: NO hay cargo, falta que el cliente se autentique con su banco (3DS).
+     * No es un rechazo ni está "abierto" (no hay nada que buscar en Culqi): solo se reanuda con el
+     * mismo token, el mismo importe y la misma sesión (ver CulqiThreeDS). 12 caracteres = ancho de la columna.
+     */
+    public const AWAITING_3DS = 'awaiting_3ds';
+
     /** Nunca se mandó a cobrar. */
     public const NO_CHARGE = 'no_charge';
 
@@ -95,6 +102,44 @@ class PaymentAttempt extends Model
         }
     }
 
+    /**
+     * El cargo volvió con REVIEW: el intento espera la autenticación 3DS. Guarda (solo hashes) a qué
+     * token, dispositivo y sesión pertenece. Devuelve false si no se pudo dejar constancia.
+     *
+     * @param  array{token_hash: string, session_hash: string, device_id: ?string}  $meta
+     */
+    public static function awaitThreeDs(string $attemptId, array $meta): bool
+    {
+        $attempt = self::findByAttemptId($attemptId);
+
+        if (! $attempt || $attempt->status !== self::STARTED) {
+            return false;
+        }
+
+        return $attempt->forceFill([
+            'status' => self::AWAITING_3DS,
+            'payload' => array_merge($attempt->payload ?? [], ['threeds' => $meta + ['requested_at' => now()->toIso8601String()]]),
+            'resolved_at' => null,
+        ])->save();
+    }
+
+    /** El cliente no completó el 3DS (o empezó otro intento): ya no se puede reanudar. No hubo cargo. */
+    public static function abandonAwaiting(string $attemptId, string $reason): void
+    {
+        if (self::available()) {
+            self::where('attempt_id', $attemptId)->where('status', self::AWAITING_3DS)->update([
+                'status' => self::NO_CHARGE, 'last_error' => mb_substr($reason, 0, 1000), 'resolved_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+    }
+
+    /** Un solo envío puede reanudar el intento: pasa de "esperando 3DS" a "started" de forma atómica. */
+    public static function resumeFromThreeDs(string $attemptId): bool
+    {
+        return self::available()
+            && self::where('attempt_id', $attemptId)->where('status', self::AWAITING_3DS)->update(['status' => self::STARTED, 'updated_at' => now()]) === 1;
+    }
+
     /** Cambia el estado del intento. Nunca lanza: es un registro, no debe tumbar un cobro ya hecho. */
     public static function mark(?string $attemptId, string $status, ?string $chargeId = null, ?string $error = null): void
     {
@@ -107,7 +152,7 @@ class PaymentAttempt extends Model
                 'status' => $status,
                 'charge_id' => $chargeId,
                 'last_error' => $error !== null ? mb_substr($error, 0, 1000) : null,
-                'resolved_at' => in_array($status, self::OPEN, true) ? null : now(),
+                'resolved_at' => in_array($status, [...self::OPEN, self::AWAITING_3DS], true) ? null : now(),
                 'updated_at' => now(),
             ], fn ($v) => $v !== null));
         } catch (\Throwable $e) {
