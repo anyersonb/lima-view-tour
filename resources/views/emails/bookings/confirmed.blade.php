@@ -33,6 +33,10 @@
     $urlLocale = in_array($locale, ['en', 'pt'], true) ? $locale : 'es';
     $toursUrl = url('/' . $urlLocale . '/tours');
     $fallbackImg = asset('assets/banners/banner-hero.jpg');
+    // Link de pago por reserva (id => PaymentLink): pendiente de pago = el suyo; con adelanto = el del saldo si ya existe.
+    $payLinks   = $payLinks ?? [];
+    $hasPayLink = ! empty($payLinks);
+    $multiPay   = count($payLinks) > 1;
 @endphp
 <!doctype html>
 <html lang="{{ $locale }}">
@@ -65,6 +69,8 @@
         <p style="margin:0;color:#5f6f78;font-size:15px;line-height:1.5;">
             @if ($payingNow)
                 {{ $L('Tu pago fue confirmado y tu reserva está lista. Aquí tienes el detalle.', 'Your payment was confirmed and your booking is ready. Here are the details.', 'Seu pagamento foi confirmado e sua reserva está pronta. Aqui estão os detalhes.') }}
+            @elseif ($hasPayLink)
+                {{ $L('Recibimos tu reserva. Se confirma cuando completes el pago: usa el botón "Pagar ahora" de este correo para pagar con tarjeta en un minuto.', 'We received your booking. It is confirmed once you complete payment: use the "Pay now" button in this email to pay by card in a minute.', 'Recebemos sua reserva. Ela é confirmada quando você concluir o pagamento: use o botão "Pagar agora" deste e-mail para pagar com cartão em um minuto.') }}
             @else
                 {{ $L('Recibimos tu reserva. Se confirma cuando completes el pago: te enviaremos el link de pago por correo y WhatsApp antes de la fecha del tour.', 'We received your booking. It is confirmed once you complete payment: we will send you the payment link by email and WhatsApp before your tour date.', 'Recebemos sua reserva. Ela é confirmada quando você concluir o pagamento: enviaremos o link de pagamento por e-mail e WhatsApp antes da data do passeio.') }}
             @endif
@@ -94,7 +100,11 @@
             <tr><td style="padding:14px 16px 4px;"><b>{{ $L('Pagado ahora', 'Paid now', 'Pago agora') }}:</b> {{ $cur }}{{ number_format($amountPaid, 2) }}</td></tr>
             <tr><td style="padding:0 16px 4px;"><b>{{ $L('Saldo pendiente', 'Remaining balance', 'Saldo pendente') }}:</b> {{ $cur }}{{ number_format($balanceDue, 2) }}</td></tr>
             <tr><td style="padding:6px 16px 14px;line-height:1.55;">
-                {{ $L('Te enviaremos por correo un enlace de pago seguro para el saldo y te lo recordaremos 3 días antes del tour.', 'We will email you a secure payment link for the balance and remind you 3 days before the tour.', 'Enviaremos por e-mail um link de pagamento seguro para o saldo e lembraremos você 3 dias antes do passeio.') }}
+                @if ($hasPayLink)
+                    {{ $L('Paga el saldo cuando quieras con el botón "Pagar saldo" de este correo; también te lo recordaremos 3 días antes del tour.', 'Pay the balance whenever you like with the "Pay balance" button in this email; we will also remind you 3 days before the tour.', 'Pague o saldo quando quiser com o botão "Pagar saldo" deste e-mail; também lembraremos você 3 dias antes do passeio.') }}
+                @else
+                    {{ $L('Te enviaremos por correo un enlace de pago seguro para el saldo y te lo recordaremos 3 días antes del tour.', 'We will email you a secure payment link for the balance and remind you 3 days before the tour.', 'Enviaremos por e-mail um link de pagamento seguro para o saldo e lembraremos você 3 dias antes do passeio.') }}
+                @endif
                 @if ($balanceBy)
                     {{ $L('El enlace vence el', 'The link expires on', 'O link expira em') }} <b>{{ $balanceBy }}</b>.
                 @endif
@@ -191,6 +201,22 @@
         </table>
     </td></tr>
 @endif
+
+    {{-- Pagar ahora: un botón por reserva con link de pago --}}
+    @if ($hasPayLink)
+    <tr><td style="padding:18px 28px 0;">
+        @foreach ($bookings as $payBooking)
+            @php $payLink = $payLinks[$payBooking->id] ?? null; @endphp
+            @if ($payLink)
+                <a href="{{ $payLink->url }}?lang={{ $urlLocale }}" data-pay-now style="display:block;text-align:center;background:#153f32;color:#fff;text-decoration:none;border-radius:999px;padding:16px;font-weight:bold;font-size:16px;margin-bottom:10px;">{{ $payBooking->payment_status === 'pending' ? $L('Pagar ahora', 'Pay now', 'Pagar agora') : $L('Pagar saldo', 'Pay balance', 'Pagar saldo') }} · {{ $cur }}{{ number_format((float) $payLink->amount, 2) }}@if ($multiPay) · {{ $payBooking->reference }}@endif</a>
+            @endif
+        @endforeach
+        @php $firstLink = collect($payLinks)->first(); @endphp
+        @if ($firstLink && $firstLink->expires_at)
+        <p style="margin:0;text-align:center;font-size:13px;color:#6b2c14;line-height:1.5;">{{ $L('Este enlace vence el', 'This link expires on', 'Este link expira em') }} <b>{{ $firstLink->expires_at->copy()->setTimezone(\App\Support\BookingCalendar::timezone())->locale($urlLocale)->isoFormat('D MMM YYYY, HH:mm') }}</b>.</p>
+        @endif
+    </td></tr>
+    @endif
 
     {{-- Seguimiento de la compra: UN enlace aunque haya varias reservas --}}
     @include('emails.partials.tracking-button', ['trackingUrl' => $trackingUrl ?? null, 'locale' => $locale])

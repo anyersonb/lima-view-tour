@@ -19,7 +19,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>{{ $L('Saldo recibido', 'Balance received', 'Saldo recebido') }} — Lima View Tours</title>
+<title>{{ ($fullPayment ?? false) ? $L('Pago recibido', 'Payment received', 'Pagamento recebido') : $L('Saldo recibido', 'Balance received', 'Saldo recebido') }} — Lima View Tours</title>
 </head>
 <body style="margin:0;padding:0;background:#e9edf1;font-family:Arial,Helvetica,sans-serif;color:#0d2f3b;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#e9edf1;padding:22px 10px;">
@@ -36,7 +36,11 @@
             {{ $L('¡Gracias, ', 'Thank you, ', 'Obrigado, ') }}{{ $booking->customer_name }}!
         </h1>
         <p style="margin:0;color:#5f6f78;font-size:15px;line-height:1.5;">
-            {{ $L('Recibimos el saldo de tu reserva. Ya no tienes nada pendiente: tu reserva está pagada al 100%.', 'We received the balance of your booking. Nothing is pending: your booking is paid in full.', 'Recebemos o saldo da sua reserva. Não há nada pendente: sua reserva está paga integralmente.') }}
+            @if ($fullPayment ?? false)
+                {{ $L('Recibimos tu pago. Tu reserva está confirmada y pagada al 100%.', 'We received your payment. Your booking is confirmed and paid in full.', 'Recebemos o seu pagamento. Sua reserva está confirmada e paga integralmente.') }}
+            @else
+                {{ $L('Recibimos el saldo de tu reserva. Ya no tienes nada pendiente: tu reserva está pagada al 100%.', 'We received the balance of your booking. Nothing is pending: your booking is paid in full.', 'Recebemos o saldo da sua reserva. Não há nada pendente: sua reserva está paga integralmente.') }}
+            @endif
         </p>
     </td></tr>
 

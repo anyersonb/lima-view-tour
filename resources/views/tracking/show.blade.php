@@ -66,7 +66,7 @@
         </ul>
         <div class="cf-total-card">
             <div class="cf-total-left"><div><strong>{{ __('tracking.purchase_total') }}</strong>
-                <small>{{ __('tracking.paid') }}: {{ $usd($grandPaid) }}@if ($grandBalance > 0) · {{ __('tracking.balance') }}: {{ $usd($grandBalance) }}@endif</small></div></div>
+                <small>{{ __('tracking.paid') }}: {{ $usd($grandPaid) }}@if ($grandBalance > 0) · {{ $grandPaid > 0 ? __('tracking.balance') : __('tracking.pending_amount') }}: {{ $usd($grandBalance) }}@endif</small></div></div>
             <div class="cf-total-right"><span class="cf-total-number">{{ $usd($grandTotal) }}</span></div>
         </div>
         <p class="tk-holder">{{ __('tracking.holder') }}: {{ $maskedEmail }}@if ($maskedPhone) · {{ $maskedPhone }}@endif
@@ -165,11 +165,11 @@
                 <div><dt>{{ __('tracking.total') }} ({{ $pax }})</dt><dd><strong>{{ $usd($b->total_price) }}</strong></dd></div>
                 <div><dt>{{ __('tracking.paid') }}</dt><dd>{{ $usd($b->amount_paid ?? 0) }} <span class="tk-chip">{{ __('tracking.payment_status_' . $payKey) }}</span></dd></div>
                 @if ((float) $b->balance_due > 0)
-                    <div><dt>{{ __('tracking.balance') }}</dt><dd>{{ $usd($b->balance_due) }}</dd></div>
+                    <div><dt>{{ $b->payment_status === 'pending' ? __('tracking.pending_amount') : __('tracking.balance') }}</dt><dd>{{ $usd($b->balance_due) }}</dd></div>
                 @endif
             </dl>
-            @if ($it['balanceLink'])
-                <a class="tk-btn" href="{{ $it['balanceLink']->url }}">{{ __('tracking.pay_balance') }} · {{ $usd($it['balanceLink']->amount) }}</a>
+            @if ($it['payLink'])
+                <a class="tk-btn" data-pay-now href="{{ $it['payLink']->url }}?lang={{ $locale }}">{{ $b->payment_status === 'pending' ? __('tracking.pay_now') : __('tracking.pay_balance') }} · {{ $usd($it['payLink']->amount) }}</a>
             @endif
 
             {{-- Recojo editable por el turista --}}

@@ -53,8 +53,9 @@ class PayPalService
 
     /**
      * ¿Se ofrece PayPal en el link de pago /pagar? Con el interruptor encendido, sí. Apagado: no,
-     * salvo en links sueltos creados por el operador (no son de saldo), que solo se pagan con
-     * PayPal porque Culqi atiende únicamente saldos: ocultarlo los dejaría sin forma de pago.
+     * salvo en un link suelto del operador cuando Culqi (tarjeta) NO está disponible: sin ese
+     * respaldo el link se quedaría sin ninguna forma de pago. Con Culqi activo manda el interruptor
+     * del admin (Ajustes > Pagos), igual que en el checkout.
      */
     public static function offeredForLink(?\App\Models\PaymentLink $link): bool
     {
@@ -62,7 +63,10 @@ class PayPalService
             return true;
         }
 
-        return $link !== null && ! $link->isBalance() && static::configured();
+        return $link !== null
+            && ! $link->isBalance()
+            && ! \App\Support\CheckoutInfo::culqiAvailable()
+            && static::configured();
     }
 
     /** ¿El admin dejó PayPal visible para los clientes? (default: no). */

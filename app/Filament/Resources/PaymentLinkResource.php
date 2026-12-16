@@ -164,7 +164,7 @@ class PaymentLinkResource extends Resource
                             ->in(array_keys(self::LOCALE_OPTIONS))
                             ->placeholder('Automático por navegador')
                             ->native(false)
-                            ->helperText('Idioma de la página de pago, PayPal, errores, página de gracias y correo. Vacío = según el navegador del cliente.')
+                            ->helperText('Idioma de la página de pago, la tarjeta, errores, página de gracias y correo. Vacío = según el navegador del cliente.')
                             ->columnSpanFull(),
                         Forms\Components\Textarea::make('note')
                             ->label('Nota interna')
@@ -330,7 +330,7 @@ class PaymentLinkResource extends Resource
                 Tables\Columns\TextColumn::make('purpose')
                     ->label('Tipo')
                     ->badge()
-                    ->formatStateUsing(fn (?string $state) => $state === 'balance' ? 'Saldo de reserva' : 'Cobro suelto')
+                    ->formatStateUsing(fn (?string $state) => $state === 'balance' ? 'Pago de una reserva' : 'Cobro suelto')
                     ->color(fn (?string $state) => $state === 'balance' ? 'info' : 'gray'),
                 Tables\Columns\TextColumn::make('booking.reference')
                     ->label('Reserva')
@@ -372,6 +372,14 @@ class PaymentLinkResource extends Resource
                         'denied' => 'Rechazado',
                     ])
                     ->multiple(),
+                // Cada reserva sin pagar genera su propio link automático: este filtro separa los que
+                // crea el operador a mano ("Cobro suelto") de los de una reserva.
+                Tables\Filters\SelectFilter::make('purpose')
+                    ->label('Tipo')
+                    ->options([
+                        'standalone' => 'Cobro suelto (los que creas tú)',
+                        'balance' => 'Pago de una reserva (automáticos)',
+                    ]),
             ])
             ->actions([
                 Tables\Actions\Action::make('cancel')

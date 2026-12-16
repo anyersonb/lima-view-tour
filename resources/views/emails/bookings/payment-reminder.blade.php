@@ -18,7 +18,11 @@
     $travelDate   = $first?->travel_date ? \Carbon\Carbon::parse($first->travel_date) : null;
     $daysLeft     = $travelDate ? max(0, now()->startOfDay()->diffInDays($travelDate->copy()->startOfDay())) : null;
     // Link de pago cargado desde el panel (Reservas → Link de pago), si existe.
+    // El link manual del panel TIENE PRIORIDAD; si no hay, cada reserva usa su link automático (id => PaymentLink).
     $payLink      = $bookings->pluck('payment_link_url')->filter()->first();
+    $autoLinks   = $payLink ? [] : ($payLinks ?? []);
+    $multiPay    = count($autoLinks) > 1;
+    $hasPay      = (bool) $payLink || ! empty($autoLinks);
     $waText       = $L(
         "Hola, quiero completar el pago de mi reserva {$first?->reference} de Lima View Tours.",
         "Hi, I'd like to complete the payment for my Lima View Tours booking {$first?->reference}.",
@@ -146,7 +150,7 @@
                 <td style="padding:18px;">
                     <div style="font-family:Georgia,serif;font-size:18px;color:#0b3035;margin-bottom:5px;">{{ $L('¿Cómo completar el pago?', 'How to complete your payment?', 'Como concluir o pagamento?') }}</div>
                     <div style="font-size:14px;color:#344b52;line-height:1.55;">
-                        @if ($payLink)
+                        @if ($hasPay)
                             {{ $L('Usa el botón "Pagar ahora" para completar el pago en línea. En cuanto se registre, te llegará la confirmación de tu reserva. Si prefieres, escríbenos por WhatsApp con tu código.', 'Use the "Pay now" button to complete your payment online. As soon as it is registered, you will receive your booking confirmation. If you prefer, message us on WhatsApp with your code.', 'Use o botão "Pagar agora" para concluir o pagamento online. Assim que for registrado, você receberá a confirmação da sua reserva. Se preferir, fale conosco no WhatsApp com o seu código.') }}
                         @else
                             {{ $L('Escríbenos por WhatsApp con tu código de reserva y te enviaremos el enlace de pago. Nuestro equipo te ayudará en minutos.', 'Message us on WhatsApp with your booking code and we will send you the payment link. Our team will help you in minutes.', 'Fale conosco no WhatsApp com o seu código de reserva e enviaremos o link de pagamento. Nossa equipe ajuda você em minutos.') }}
@@ -161,6 +165,12 @@
     <tr><td style="padding:18px 28px 24px;">
         @if ($payLink)
             <a href="{{ $payLink }}" style="display:block;text-align:center;background:#c0491f;color:#fff;text-decoration:none;border-radius:999px;padding:15px;font-weight:bold;font-size:15px;margin-bottom:10px;">{{ $L('Pagar ahora y confirmar mi reserva', 'Pay now and confirm my booking', 'Pagar agora e confirmar minha reserva') }}</a>
+        @else
+            @foreach ($bookings as $payBooking)
+                @if (isset($autoLinks[$payBooking->id]))
+                    <a href="{{ $autoLinks[$payBooking->id]->url }}?lang={{ $urlLocale }}" data-pay-now style="display:block;text-align:center;background:#153f32;color:#fff;text-decoration:none;border-radius:999px;padding:15px;font-weight:bold;font-size:15px;margin-bottom:10px;">{{ $L('Pagar ahora y confirmar mi reserva', 'Pay now and confirm my booking', 'Pagar agora e confirmar minha reserva') }} · {{ $cur }}{{ number_format((float) $autoLinks[$payBooking->id]->amount, 2) }}@if ($multiPay) · {{ $payBooking->reference }}@endif</a>
+                @endif
+            @endforeach
         @endif
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
             <tr>

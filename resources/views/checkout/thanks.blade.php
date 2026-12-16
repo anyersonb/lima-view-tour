@@ -99,6 +99,22 @@
                 </div>
             @endif
 
+            @if (! empty($payLinks) && $payLinks->isNotEmpty())
+                {{-- Reserva sin pagar: acción principal = pagar ahora con su link (uno por reserva si hay varias). --}}
+                @php $multiPay = $payLinks->count() > 1; @endphp
+                <div class="co-actions" data-pay-links>
+                    <p class="co-sub" style="text-align:center;margin:0">{{ __('checkout_payment.thanks_pay_hint') }}</p>
+                    @foreach ($bookings as $booking)
+                        @php $payLink = $payLinks->get($booking['id'] ?? null); @endphp
+                        @if ($payLink)
+                            <a href="{{ $payLink->url }}?lang={{ $locale }}" class="co-btn" data-pay-now>
+                                {{ __('tracking.pay_now') }} · {{ $usd($payLink->amount) }}@if ($multiPay) · {{ $booking['reference'] }}@endif
+                            </a>
+                        @endif
+                    @endforeach
+                </div>
+            @endif
+
             @if (! empty($trackingUrl))
                 {{-- Seguimiento permanente de la compra (27-nov-2026): sobrevive a la sesión y al cambio de dispositivo. --}}
                 <div class="co-actions">

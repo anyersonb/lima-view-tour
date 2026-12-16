@@ -46,7 +46,7 @@ class BookingTrackingController extends Controller
             'canEditPickup' => BookingTracking::canEditPickup($b, $now),
             'pickupPending' => BookingTracking::pickupPending($b),
             'hasPickup' => BookingTracking::tourHasPickup($b),
-            'balanceLink' => BookingTracking::balanceLink($b),
+            'payLink' => BookingTracking::payLink($b),
             'timeKnown' => BookingTracking::timeKnown($b),
         ]);
 

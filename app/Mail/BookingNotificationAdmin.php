@@ -44,6 +44,8 @@ class BookingNotificationAdmin extends Mailable
             with: [
                 'bookings'      => $this->bookings,
                 'paymentTiming' => $this->paymentTiming,
+                // Para reenviarlo por WhatsApp a quien reservó sin pagar.
+                'payLinks'      => \App\Support\BookingTracking::payLinksFor($this->bookings),
             ]
         );
     }

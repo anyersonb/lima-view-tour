@@ -47,6 +47,8 @@ class BookingPaymentReminder extends Mailable
             with: [
                 'bookings' => $this->bookings,
                 'locale'   => $this->bookings->first()?->locale ?? app()->getLocale(),
+                // Link ligado a cada reserva (el link manual del panel, payment_link_url, tiene prioridad en la vista).
+                'payLinks' => \App\Support\BookingTracking::payLinksFor($this->bookings->filter(fn ($b) => blank($b->payment_link_url))),
             ]
         );
     }

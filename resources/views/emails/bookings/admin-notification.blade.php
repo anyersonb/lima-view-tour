@@ -12,6 +12,8 @@
     $wa         = preg_replace('/\D/', '', $first?->customer_phone ?? '');
     $adminUrl   = rtrim(config('app.url'), '/') . '/admin/bookings';
     $fallbackImg = asset('assets/banners/banner-hero.jpg');
+    // Reservas sin pagar: su link de pago, para reenviarlo al cliente por WhatsApp (id => PaymentLink).
+    $payLinks = $payLinks ?? [];
 @endphp
 <!doctype html>
 <html lang="es">
@@ -123,6 +125,24 @@
             </td></tr>
         </table>
     </td></tr>
+
+    @if (! empty($payLinks))
+    {{-- Link de pago (solo lectura para el operador: copiar y enviar al cliente) --}}
+    <tr><td style="padding:14px 28px 0;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#edf7f1;border:1px solid #e4eadf;border-radius:14px;">
+            <tr><td style="padding:14px 16px;font-size:13px;color:#344b52;line-height:1.7;">
+                <b style="color:#0b3035;">Link de pago para el cliente</b> (reserva sin pagar; también le llega a su correo):
+                @foreach ($bookings as $payBooking)
+                    @if (isset($payLinks[$payBooking->id]))
+                        @php $pl = $payLinks[$payBooking->id]; @endphp
+                        <br>{{ $payBooking->reference }} · {{ $cur }}{{ number_format((float) $pl->amount, 2) }}:
+                        <a href="{{ $pl->url }}?lang={{ in_array($payBooking->locale, ['en', 'pt'], true) ? $payBooking->locale : 'es' }}" style="color:#153f32;word-break:break-all;">{{ $pl->url }}?lang={{ in_array($payBooking->locale, ['en', 'pt'], true) ? $payBooking->locale : 'es' }}</a>
+                    @endif
+                @endforeach
+            </td></tr>
+        </table>
+    </td></tr>
+    @endif
 
 @if ($anyPickup)
     {{-- Nota operativa --}}

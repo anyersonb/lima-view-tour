@@ -129,6 +129,7 @@
                             {{ __('checkout.customer_name') }} <span class="text-red-500">*</span>
                         </label>
                         <input type="text" id="pl-name" required maxlength="255"
+                               value="{{ $isBalance ? $link->customer_name : '' }}"
                                class="w-full h-11 rounded-lg border border-teal-800/20 px-3 text-sm">
                     </div>
                     <div>
@@ -208,7 +209,8 @@
         return {
             customer_name: document.getElementById('pl-name')?.value.trim() ?? '',
             customer_email: document.getElementById('pl-email')?.value.trim() ?? '',
-            customer_phone: document.getElementById('pl-phone')?.value.trim() ?? '',
+            // Sin espacios, guiones ni paréntesis: el servidor acepta solo dígitos (con + opcional).
+            customer_phone: (document.getElementById('pl-phone')?.value ?? '').replace(/[\s().-]/g, ''),
         };
     }
 
@@ -313,13 +315,15 @@
                 res = await fetch(chargeUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '', 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
-                    body: JSON.stringify({ culqi_token: tokenId, customer_email: c.customer_email }),
+                    body: JSON.stringify({ culqi_token: tokenId, customer_name: c.customer_name, customer_email: c.customer_email, customer_phone: c.customer_phone }),
                 });
                 data = await res.json();
             } catch (e) { setBusy(false); showMsg(@json(__('checkout_culqi.charge_failed'))); return; }
             if (data.success && data.redirect) { window.location.href = data.redirect; return; }
             setBusy(false);
-            showMsg(data.message ?? data.error ?? @json(__('checkout_culqi.charge_failed')));
+            // 422 de validación de Laravel: primer error de campo; si no, el mensaje del servidor.
+            const firstError = data.errors ? Object.values(data.errors)[0]?.[0] : null;
+            showMsg(firstError ?? data.message ?? data.error ?? @json(__('checkout_culqi.charge_failed')));
         }
 
         window.culqi = function () {

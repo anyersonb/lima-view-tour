@@ -11,16 +11,26 @@
     $contactPhone = \App\Models\Setting::get('contact_phone') ?: '+51 925 886 725';
     $wa           = preg_replace('/\D/', '', \App\Models\Setting::get('whatsapp') ?: $contactPhone);
     $contactEmail = \App\Models\Setting::get('contact_email') ?: 'limaviewtours@gmail.com';
+    // Reserva que no pagó nada todavía ("pagar después" / creada en el panel): es el PAGO, no un saldo.
+    $pend         = $booking->payment_status === 'pending';
     $payUrl       = $link->url . '?lang=' . $urlLocale;
+    $plan         = $booking->getAttributes()['payment_plan'] ?? null;
+    $ends48       = ! $pend || in_array($plan, ['later', 'deposit'], true);
     $tz           = \App\Support\BookingCalendar::timezone();
     $deadline     = $link->expires_at ? $link->expires_at->copy()->setTimezone($tz)->locale($urlLocale)->isoFormat('D MMM YYYY, HH:mm') : null;
     $travelDate   = $booking->travel_date ? $booking->travel_date->copy()->locale($urlLocale)->isoFormat('D MMM YYYY') : null;
     $departure    = \App\Support\DepartureTime::normalize($booking->departure_slot) ?? \App\Support\DepartureTime::normalize($booking->tour?->departure_time);
-    $waText       = $L(
-        "Hola, tengo una consulta sobre el saldo de mi reserva {$booking->reference} de Lima View Tours.",
-        "Hi, I have a question about the balance of my Lima View Tours booking {$booking->reference}.",
-        "Olá, tenho uma dúvida sobre o saldo da minha reserva {$booking->reference} da Lima View Tours."
-    );
+    $waText       = $pend
+        ? $L(
+            "Hola, tengo una consulta sobre el pago de mi reserva {$booking->reference} de Lima View Tours.",
+            "Hi, I have a question about the payment of my Lima View Tours booking {$booking->reference}.",
+            "Olá, tenho uma dúvida sobre o pagamento da minha reserva {$booking->reference} da Lima View Tours."
+        )
+        : $L(
+            "Hola, tengo una consulta sobre el saldo de mi reserva {$booking->reference} de Lima View Tours.",
+            "Hi, I have a question about the balance of my Lima View Tours booking {$booking->reference}.",
+            "Olá, tenho uma dúvida sobre o saldo da minha reserva {$booking->reference} da Lima View Tours."
+        );
     $waUrl = 'https://wa.me/' . $wa . '?text=' . rawurlencode($waText);
 @endphp
 <!doctype html>
@@ -29,7 +39,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>{{ $L('Paga el saldo de tu reserva', 'Pay the balance of your booking', 'Pague o saldo da sua reserva') }} — Lima View Tours</title>
+<title>{{ $pend ? $L('Paga tu reserva', 'Pay for your booking', 'Pague a sua reserva') : $L('Paga el saldo de tu reserva', 'Pay the balance of your booking', 'Pague o saldo da sua reserva') }} — Lima View Tours</title>
 </head>
 <body style="margin:0;padding:0;background:#e9edf1;font-family:Arial,Helvetica,sans-serif;color:#0d2f3b;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#e9edf1;padding:22px 10px;">
@@ -42,17 +52,21 @@
 
     <tr><td style="padding:26px 28px 6px;">
         <span style="display:inline-block;background:#e4f3ea;color:#0b6b4a;border-radius:999px;padding:6px 12px;font-weight:bold;font-size:11px;letter-spacing:.5px;">
-            {{ $isReminder ? $L('RECORDATORIO DE PAGO', 'PAYMENT REMINDER', 'LEMBRETE DE PAGAMENTO') : $L('SALDO DE TU RESERVA', 'YOUR BOOKING BALANCE', 'SALDO DA SUA RESERVA') }}
+            {{ $isReminder ? $L('RECORDATORIO DE PAGO', 'PAYMENT REMINDER', 'LEMBRETE DE PAGAMENTO') : ($pend ? $L('PAGO DE TU RESERVA', 'PAYMENT FOR YOUR BOOKING', 'PAGAMENTO DA SUA RESERVA') : $L('SALDO DE TU RESERVA', 'YOUR BOOKING BALANCE', 'SALDO DA SUA RESERVA')) }}
         </span>
         <h1 style="font-family:Georgia,serif;font-size:26px;line-height:1.15;margin:12px 0 6px;color:#092f35;">
             {{ $L('¡Hola, ', 'Hi, ', 'Olá, ') }}{{ $booking->customer_name }}!
         </h1>
         <p style="margin:0;color:#5f6f78;font-size:15px;line-height:1.5;">
+            @if ($pend)
+                {{ $L('Tu reserva está registrada y se confirma cuando completes el pago. Paga con tarjeta con el botón de abajo; toma un minuto.', 'Your booking is registered and is confirmed once you complete payment. Pay by card with the button below; it takes a minute.', 'Sua reserva está registrada e é confirmada quando você concluir o pagamento. Pague com cartão no botão abaixo; leva um minuto.') }}
+            @else
             {{ $L(
                 'Tu reserva está confirmada con el adelanto que ya pagaste. Para completarla, paga el saldo con el botón de abajo.',
                 'Your booking is confirmed with the deposit you already paid. To complete it, pay the balance with the button below.',
                 'Sua reserva está confirmada com o sinal que você já pagou. Para concluí-la, pague o saldo com o botão abaixo.'
             ) }}
+            @endif
         </p>
     </td></tr>
 
@@ -63,21 +77,24 @@
             @if ($travelDate)
             <tr><td style="padding:10px 16px;border-top:1px solid #ece6dc;color:#71808a;">{{ $L('Fecha del tour', 'Tour date', 'Data do passeio') }}</td><td align="right" style="padding:10px 16px;border-top:1px solid #ece6dc;font-weight:bold;">{{ $travelDate }}@if ($departure) · {{ $departure }}@endif</td></tr>
             @endif
+            @unless ($pend)
             <tr><td style="padding:10px 16px;border-top:1px solid #ece6dc;color:#71808a;">{{ $L('Ya pagado', 'Already paid', 'Já pago') }}</td><td align="right" style="padding:10px 16px;border-top:1px solid #ece6dc;font-weight:bold;">{{ $cur }}{{ number_format((float) $booking->amount_paid, 2) }}</td></tr>
-            <tr><td style="padding:12px 16px;border-top:1px solid #ece6dc;color:#0b3035;font-weight:bold;">{{ $L('Saldo a pagar', 'Balance to pay', 'Saldo a pagar') }}</td><td align="right" style="padding:12px 16px;border-top:1px solid #ece6dc;color:#b0560d;font-weight:bold;font-size:18px;">{{ $cur }}{{ number_format((float) $link->amount, 2) }}</td></tr>
+            @endunless
+            <tr><td style="padding:12px 16px;border-top:1px solid #ece6dc;color:#0b3035;font-weight:bold;">{{ $pend ? $L('Total a pagar', 'Total to pay', 'Total a pagar') : $L('Saldo a pagar', 'Balance to pay', 'Saldo a pagar') }}</td><td align="right" style="padding:12px 16px;border-top:1px solid #ece6dc;color:#b0560d;font-weight:bold;font-size:18px;">{{ $cur }}{{ number_format((float) $link->amount, 2) }}</td></tr>
         </table>
     </td></tr>
 
     <tr><td style="padding:18px 28px 0;">
-        <a href="{{ $payUrl }}" style="display:block;text-align:center;background:#0b4b4d;color:#fff;text-decoration:none;border-radius:999px;padding:16px;font-weight:bold;font-size:16px;">{{ $L('Pagar saldo', 'Pay balance', 'Pagar saldo') }} · {{ $cur }}{{ number_format((float) $link->amount, 2) }}</a>
+        <a href="{{ $payUrl }}" style="display:block;text-align:center;background:#0b4b4d;color:#fff;text-decoration:none;border-radius:999px;padding:16px;font-weight:bold;font-size:16px;">{{ $pend ? $L('Pagar ahora', 'Pay now', 'Pagar agora') : $L('Pagar saldo', 'Pay balance', 'Pagar saldo') }} · {{ $cur }}{{ number_format((float) $link->amount, 2) }}</a>
         @if ($deadline)
         <p style="margin:10px 0 0;text-align:center;font-size:13px;color:#6b2c14;line-height:1.5;">
             {{ $L('Este enlace vence el', 'This link expires on', 'Este link expira em') }} <b>{{ $deadline }}</b>
-            ({{ $L('48 horas antes de la salida', '48 hours before departure', '48 horas antes da saída') }}).
+            @if ($ends48)({{ $L('48 horas antes de la salida', '48 hours before departure', '48 horas antes da saída') }}).@endif
         </p>
         @endif
     </td></tr>
 
+    @unless ($pend)
     <tr><td style="padding:18px 28px 0;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#edf7f1;border:1px solid #e4eadf;border-radius:14px;">
             <tr><td style="padding:14px 16px;font-size:13px;color:#344b52;line-height:1.55;">
@@ -86,6 +103,7 @@
             </td></tr>
         </table>
     </td></tr>
+    @endunless
 
     @include('emails.partials.tracking-button', ['trackingUrl' => $trackingUrl ?? null, 'locale' => $locale])
 

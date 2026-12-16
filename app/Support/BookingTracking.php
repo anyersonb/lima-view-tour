@@ -389,6 +389,70 @@ final class BookingTracking
         return $link && $link->isUsable() ? $link : null;
     }
 
+    /**
+     * Link de pago que se le ofrece al turista, o null:
+     * - reserva pendiente de pago: su link ligado (se crea o reutiliza solo, ver BalancePaymentService::ensureLink());
+     * - con adelanto cobrado (partial): el link del saldo vigente, si existe (como siempre).
+     */
+    public static function payLink(Booking $booking): ?PaymentLink
+    {
+        if (! Schema::hasColumn('payment_links', 'purpose')) {
+            return null;
+        }
+
+        if ($booking->payment_status === 'pending') {
+            return app(\App\Services\BalancePaymentService::class)->ensureLink($booking);
+        }
+
+        return self::balanceLink($booking);
+    }
+
+    /**
+     * Link de pago por reserva para los correos: [id de la reserva => PaymentLink]. SOLO LEE (una
+     * consulta para todas las reservas, no crea nada: los correos no pueden costar una consulta por
+     * reserva ni fallar por esto). Los links se crean antes de enviar, en quien envía el correo
+     * (checkout, panel, recordatorios): ver BalancePaymentService::ensureLinks().
+     * Solo cuenta un link vigente y con el importe de hoy.
+     *
+     * @param  iterable<int, Booking>  $bookings
+     * @return array<int, PaymentLink>
+     */
+    public static function payLinksFor(iterable $bookings): array
+    {
+        $byId = [];
+        foreach ($bookings as $booking) {
+            if ($booking instanceof Booking && in_array($booking->payment_status, ['pending', 'partial'], true)) {
+                $byId[$booking->id] = $booking;
+            }
+        }
+
+        if ($byId === [] || ! Schema::hasColumn('payment_links', 'purpose')) {
+            return [];
+        }
+
+        try {
+            $links = PaymentLink::query()
+                ->whereIn('booking_id', array_keys($byId))
+                ->where('purpose', PaymentLink::PURPOSE_BALANCE)
+                ->where('status', 'pending')
+                ->orderBy('id')
+                ->get();
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($links as $link) {
+            $booking = $byId[$link->booking_id] ?? null;
+
+            if ($booking && $link->isUsable() && $booking->hasPayableAmount()
+                && $booking->payableCents() === PaymentPlan::toCents($link->amount)) {
+                $out[$booking->id] = $link; // el más reciente gana (orden por id ascendente)
+            }
+        }
+
+        return $out;
+    }
     // ── Calendario (.ics) ───────────────────────────────────────────────────
 
     /** ¿El horario es conocido (elegido o propio del tour)? Si no: evento de día completo. */

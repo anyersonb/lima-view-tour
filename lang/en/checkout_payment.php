@@ -59,6 +59,7 @@ return [
     'thanks_full' => 'Full payment received. Your booking is confirmed.',
     'thanks_deposit' => 'We received your 50% deposit. Your booking is confirmed; the balance is paid later with a link we will email you.',
     'thanks_later' => 'Your booking is registered. It is confirmed once you complete the payment.',
+    'thanks_pay_hint' => 'To confirm your booking, complete your payment now by card. It is secure and takes a minute.',
     'thanks_balance_paid' => 'Balance paid. Your booking is paid in full.',
 
     // Departures in under 48 h: full payment only (2026-11-24)

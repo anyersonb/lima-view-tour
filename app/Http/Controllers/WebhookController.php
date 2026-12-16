@@ -6,6 +6,8 @@ use App\Models\Booking;
 use App\Models\PaymentLink;
 use App\Models\Setting;
 use App\Services\BalancePaymentService;
+use App\Services\BookingNotifier;
+use App\Services\PaymentLinkBookingService;
 use App\Services\PaymentService;
 use App\Services\PayPalService;
 use Illuminate\Http\JsonResponse;
@@ -645,14 +647,24 @@ class WebhookController extends Controller
             // ¿Es el cobro del SALDO de una reserva (link de pago, tarjeta)?
             // Red de seguridad: el flujo síncrono ya lo marcó pagado; aquí solo
             // se completa si falló a medias (settle() es idempotente).
-            $link = PaymentLink::where('culqi_charge_id', $chargeId)->where('purpose', 'balance')->first();
+            $link = PaymentLink::where('culqi_charge_id', $chargeId)->first();
 
-            if ($link && $link->booking_id && ($booking = Booking::find($link->booking_id))) {
+            if ($link && $link->purpose === 'balance' && $link->booking_id && ($booking = Booking::find($link->booking_id))) {
                 $balance = app(BalancePaymentService::class);
+                // Reserva que estaba pendiente (nunca pagó nada): es el pago completo, no un saldo.
+                $wasPending = $booking->payment_status === 'pending';
 
                 if ($balance->settle($booking, 'culqi', $chargeId, (float) $link->amount, $link)) {
-                    $balance->notifyBalancePaid($booking);
+                    $balance->notifyBalancePaid($booking, $wasPending);
                 }
+
+                return;
+            }
+
+            // Link SUELTO cobrado con tarjeta cuya reserva no llegó a crearse (el comprador cerró la
+            // ventana, falló la escritura...): se completa aquí, sin cobrar de nuevo ni duplicar.
+            if ($link && $link->purpose !== 'balance') {
+                $this->reconcileStandaloneCulqiLink($link, $chargeId);
 
                 return;
             }
@@ -687,6 +699,61 @@ class WebhookController extends Controller
                 'charge_id' => $chargeId,
             ]);
         }
+    }
+
+    /**
+     * Completa la reserva de un link suelto ya cobrado con Culqi. El flujo síncrono dejó
+     * culqi_charge_id y los datos del comprador (buyer_*) ANTES de intentar crearla; sin esos datos
+     * (o sin correo) queda para revisión manual. La creación pasa por el mismo servicio (y el
+     * mismo lock del link) que el flujo síncrono: si ambos coinciden, la reserva se crea una sola vez.
+     */
+    private function reconcileStandaloneCulqiLink(PaymentLink $link, string $chargeId): void
+    {
+        if ($link->booking_id) {
+            Log::info('webhook.culqi.charge_succeeded.link_already_reconciled', ['payment_link_id' => $link->id]);
+
+            return;
+        }
+
+        if (! $link->buyer_email || ! $link->buyer_name) {
+            Log::error('webhook.culqi.charge_succeeded.link_missing_customer_data', [
+                'payment_link_id' => $link->id,
+                'charge_id' => $chargeId,
+            ]);
+
+            return;
+        }
+
+        $locale = in_array($link->locale, config('app.supported_locales', ['es', 'en', 'pt']), true) ? $link->locale : 'es';
+
+        try {
+            $result = app(PaymentLinkBookingService::class)->createForPaidLink($link->id, $chargeId, [
+                'customer_name' => $link->buyer_name,
+                'customer_email' => $link->buyer_email,
+                'customer_phone' => $link->buyer_phone,
+            ], $locale);
+        } catch (\Throwable $e) {
+            Log::error('webhook.culqi.charge_succeeded.link_booking_failed', [
+                'payment_link_id' => $link->id,
+                'charge_id' => $chargeId,
+                'message' => $e->getMessage(),
+            ]);
+
+            return;
+        }
+
+        if (! $result['created']) {
+            return;
+        }
+
+        Log::info('webhook.culqi.charge_succeeded.link_booking_created', [
+            'payment_link_id' => $link->id,
+            'booking_id' => $result['booking']->id,
+            'charge_id' => $chargeId,
+        ]);
+
+        // Fuera del lock (mismo criterio N-3 del flujo de PayPal).
+        app(BookingNotifier::class)->send($result['bookings'], true, $result['customer']['customer_email']);
     }
 
     private function handleChargeFailed(?string $chargeId): void

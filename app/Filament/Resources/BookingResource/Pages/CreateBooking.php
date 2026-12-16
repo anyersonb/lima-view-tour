@@ -33,6 +33,9 @@ class CreateBooking extends CreateRecord
             $paid = in_array($this->record->payment_status, ['paid', 'partial'], true)
                 || ($this->record->status === 'confirmed');
 
+            // Reserva sin pagar: su link de pago sale en los correos (nunca lanza).
+            app(\App\Services\BalancePaymentService::class)->ensureLinks([$this->record]);
+
             app(BookingNotifier::class)->send(
                 collect([$this->record]),
                 $paid,

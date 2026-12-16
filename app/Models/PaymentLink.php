@@ -168,9 +168,12 @@ class PaymentLink extends Model
 
         $booking = $this->booking;
 
+        // hasPayableAmount(): saldo de un adelanto (partial, igual que siempre) O reserva
+        // pendiente de pago ("pagar después", creada en el panel). Cuenta el importe que se
+        // cobraría HOY: si cambió desde que se creó el link, el link ya no cobra.
         return $booking !== null
-            && $booking->hasPendingBalance()
-            && PaymentPlan::toCents($booking->balance_due) === PaymentPlan::toCents($this->amount);
+            && $booking->hasPayableAmount()
+            && $booking->payableCents() === PaymentPlan::toCents($this->amount);
     }
 
     public function scopeStatus(Builder $query, string $status): Builder

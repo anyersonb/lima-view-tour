@@ -48,6 +48,8 @@ class BookingConfirmed extends Mailable
                 'bookings' => $this->bookings,
                 'locale'   => $this->bookings->first()?->locale ?? app()->getLocale(),
                 'trackingUrl' => $first ? \App\Support\BookingTracking::url($first, $mailLocale) : null,
+                // Link de pago por reserva (pendiente de pago: el suyo; con adelanto: el del saldo si ya existe).
+                'payLinks' => \App\Support\BookingTracking::payLinksFor($this->bookings),
             ]
         );
     }

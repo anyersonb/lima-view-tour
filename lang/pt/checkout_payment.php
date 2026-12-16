@@ -60,6 +60,7 @@ return [
     'thanks_full' => 'Pagamento completo recebido. Sua reserva está confirmada.',
     'thanks_deposit' => 'Recebemos seu sinal de 50%. Sua reserva está confirmada; o saldo é pago depois com um link que enviaremos por e-mail.',
     'thanks_later' => 'Sua reserva foi registrada. Ela é confirmada quando você concluir o pagamento.',
+    'thanks_pay_hint' => 'Para confirmar sua reserva, conclua o pagamento agora com cartão. É seguro e leva um minuto.',
     'thanks_balance_paid' => 'Saldo pago. Sua reserva está paga integralmente.',
 
     // Saídas em menos de 48 h: somente pagamento integral (2026-11-24)

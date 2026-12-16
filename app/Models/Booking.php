@@ -189,6 +189,75 @@ class Booking extends Model
     }
 
     /**
+     * Reserva SIN pago registrado que se puede cobrar con un link ligado
+     * (21-dic: "pagar después" y reservas creadas a mano en el panel).
+     * payment_status = pending, no cancelada ni completada, con importe > 0 y
+     * SIN payment_reference (con referencia puede haber un cobro en curso).
+     *
+     * Método aparte de hasPendingBalance() a propósito: ese tiene otros
+     * consumidores (comando de saldos, "Marcar saldo pagado", scopes) que
+     * hablan SOLO de adelanto + saldo y no deben cambiar de significado.
+     */
+    public function isPendingPayable(): bool
+    {
+        return $this->payment_status === 'pending'
+            && ! in_array($this->status, ['cancelled', 'completed'], true)
+            && trim((string) $this->payment_reference) === ''
+            && $this->payableCents() > 0;
+    }
+
+    /** ¿Se puede cobrar algo con un link ligado? Saldo de un adelanto O reserva pendiente de pago. */
+    public function hasPayableAmount(): bool
+    {
+        return $this->hasPendingBalance() || $this->isPendingPayable();
+    }
+
+    /**
+     * Importe a cobrar con el link ligado, en centavos.
+     *
+     * - partial: el saldo (balance_due), igual que siempre.
+     * - pending: balance_due si hay (el checkout "pagar después" lo guarda NETO del
+     *   cupón, mientras total_price queda bruto); si no (reservas a mano o antiguas,
+     *   balance_due = 0) el total_price, que en el panel ya se guarda NETO del
+     *   descuento (total = bruto - descuento + extras). Nunca más que el total
+     *   menos lo ya pagado: si el operador bajó el precio después, no se cobra de más.
+     */
+    public function payableCents(): int
+    {
+        $balance = PaymentPlan::toCents($this->balance_due ?? 0);
+
+        if ($this->payment_status === 'partial') {
+            return max(0, $balance);
+        }
+
+        $net = max(0, PaymentPlan::toCents($this->total_price ?? 0) - PaymentPlan::toCents($this->amount_paid ?? 0));
+
+        return $balance > 0 ? min($balance, $net) : $net;
+    }
+
+    /**
+     * Instante límite del link de pago ligado a esta reserva:
+     * - partial, o pending con plan later/deposit (lo que publican las condiciones):
+     *   48 h antes de la salida;
+     * - pending creada por el operador (sin plan) o antigua: hasta la hora de salida.
+     * Null si la reserva no tiene fecha (sin vencimiento).
+     */
+    public function paymentLinkDeadline(): ?Carbon
+    {
+        $departure = $this->departureAt();
+
+        if ($departure === null) {
+            return null;
+        }
+
+        $plan = $this->getAttributes()['payment_plan'] ?? null;
+
+        return $this->payment_status === 'partial' || in_array($plan, [PaymentPlan::LATER, PaymentPlan::DEPOSIT], true)
+            ? $departure->copy()->subHours(PaymentPlan::BALANCE_LINK_EXPIRES_HOURS_BEFORE)
+            : $departure->copy();
+    }
+
+    /**
      * payment_status que corresponde cuando una pasarela (webhook) confirma
      * el cobro de la compra ORIGINAL: con adelanto y saldo sin pagar es
      * 'partial', nunca 'paid'. Los webhooks de Culqi/PayPal lo usan para no

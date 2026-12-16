@@ -461,12 +461,14 @@ class BalancePaymentLinkTest extends TestCase
         $this->assertNull($link->fresh()->culqi_charge_id);
     }
 
-    public function test_culqi_balance_endpoint_only_serves_balance_links(): void
+    public function test_culqi_endpoint_also_serves_standalone_links_but_requires_the_buyer_data(): void
     {
+        // Desde el 21-dic los links sueltos también se pagan con tarjeta (ver PaymentLinkCulqiStandaloneTest):
+        // sin nombre/correo del comprador no se cobra nada.
         $standalone = PaymentLink::factory()->create(['tour_id' => Tour::factory()->create()->id]);
         Http::fake();
 
-        $this->culqiPay($standalone)->assertStatus(404);
+        $this->culqiPay($standalone)->assertStatus(422);
         Http::assertNothingSent();
     }
 

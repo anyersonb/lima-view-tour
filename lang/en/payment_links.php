@@ -43,6 +43,6 @@ return [
     'balance_paid_label' => 'Already paid',
     'balance_due_label' => 'Balance to pay',
     'balance_deadline_label' => 'Pay before',
-    'balance_changed' => 'The balance of this booking changed or was already paid. If you need a new payment link, contact us.',
+    'balance_changed' => 'The amount of this booking changed or it was already paid. If you need a new payment link, contact us.',
     'balance_card_unavailable' => 'Card payment is not available right now. Message us on WhatsApp.',
 ];

@@ -52,7 +52,7 @@ class SendBookingPaymentReminders extends Command
     {
         $cfg        = config('cart.payment_reminder');
         $enabled    = (bool) ($cfg['enabled'] ?? true);
-        $daysBefore = (int) ($cfg['days_before'] ?? 2);
+        $daysBefore = (int) ($cfg['days_before'] ?? 3);
         $batch      = (int) ($cfg['batch_size'] ?? 100);
         $dry        = (bool) $this->option('dry');
         $urgent     = (bool) $this->option('urgent');
@@ -133,6 +133,9 @@ class SendBookingPaymentReminders extends Command
             }
 
             $mailed = false;
+
+            // Cada reserva recordada lleva su link de pago (también las anteriores a esta función). Nunca lanza.
+            app(\App\Services\BalancePaymentService::class)->ensureLinks($claimed);
 
             try {
                 Mail::to($email)->send(new BookingPaymentReminder($claimed, $email));

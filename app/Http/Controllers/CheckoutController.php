@@ -1051,7 +1051,15 @@ class CheckoutController extends Controller
         $firstModel = $models->first();
         $trackingUrl = $firstModel ? \App\Support\BookingTracking::url($firstModel, app()->getLocale()) : null;
 
+        // Reservas que quedaron SIN pagar: cada una trae su link de pago (se crea o reutiliza solo).
+        // Se lee el estado ACTUAL de la BD, no la foto de la sesión (puede haberse pagado entre tanto).
+        $payLinks = $models
+            ->filter(fn (\App\Models\Booking $m) => $m->payment_status === 'pending')
+            ->map(fn (\App\Models\Booking $m) => \App\Support\BookingTracking::payLink($m))
+            ->filter();
+
         return view('checkout.thanks', [
+            'payLinks' => $payLinks,
             'bookings' => $bookings,
             'trackingUrl' => $trackingUrl,
             'payment' => $payment,
@@ -1216,6 +1224,11 @@ class CheckoutController extends Controller
             'customer_id' => $bookings->first()?->customer_id,
             'bookings' => $bookings->pluck('reference')->all(),
         ]);
+
+        // Reservas que quedan SIN pagar: su link de pago sale en los correos (nunca lanza).
+        if (! $paid) {
+            app(\App\Services\BalancePaymentService::class)->ensureLinks($bookings);
+        }
 
         // Send customer confirmation + internal admin notification (non-blocking).
         // Shared with the Filament admin "create booking" flow via BookingNotifier.

@@ -43,6 +43,6 @@ return [
     'balance_paid_label' => 'Já pago',
     'balance_due_label' => 'Saldo a pagar',
     'balance_deadline_label' => 'Pagar antes de',
-    'balance_changed' => 'O saldo desta reserva mudou ou já foi pago. Se precisar de um novo link de pagamento, entre em contato.',
+    'balance_changed' => 'O valor desta reserva mudou ou ela já foi paga. Se precisar de um novo link de pagamento, entre em contato.',
     'balance_card_unavailable' => 'O pagamento com cartão não está disponível no momento. Fale conosco pelo WhatsApp.',
 ];

@@ -65,6 +65,8 @@ return [
     'paid' => 'Pagado',
     'balance' => 'Saldo pendiente',
     'pay_balance' => 'Pagar saldo',
+    'pay_now' => 'Pagar ahora',
+    'pending_amount' => 'Por pagar',
     'payment_status_paid' => 'Pagado',
     'payment_status_partial' => 'Adelanto pagado',
     'payment_status_pending' => 'Pago pendiente',

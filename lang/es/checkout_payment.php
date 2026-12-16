@@ -60,6 +60,7 @@ return [
     'thanks_full' => 'Pago completo recibido. Tu reserva está confirmada.',
     'thanks_deposit' => 'Recibimos tu adelanto del 50%. Tu reserva está confirmada; el saldo se paga después con un enlace que te enviaremos por correo.',
     'thanks_later' => 'Tu reserva quedó registrada. Se confirma cuando completes el pago.',
+    'thanks_pay_hint' => 'Para confirmar tu reserva, completa el pago ahora con tarjeta. Es seguro y toma un minuto.',
     'thanks_balance_paid' => 'Saldo pagado. Tu reserva está pagada al 100%.',
 
     // Salidas en menos de 48 h: solo pago completo (2026-11-24)

@@ -61,6 +61,8 @@ return [
     'paid' => 'Paid',
     'balance' => 'Remaining balance',
     'pay_balance' => 'Pay balance',
+    'pay_now' => 'Pay now',
+    'pending_amount' => 'Amount due',
     'payment_status_paid' => 'Paid',
     'payment_status_partial' => 'Deposit paid',
     'payment_status_pending' => 'Payment pending',

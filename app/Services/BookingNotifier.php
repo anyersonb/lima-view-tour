@@ -73,6 +73,7 @@ class BookingNotifier
         }
 
         $this->preloadTours($bookings);
+        app(BalancePaymentService::class)->ensureLinks($bookings);
 
         $customerEmail ??= $bookings->first()?->customer_email;
 
@@ -102,6 +103,7 @@ class BookingNotifier
     public function resendPaymentReminder(Booking $booking, ?string $customerEmail = null): void
     {
         $this->preloadTours(collect([$booking]));
+        app(BalancePaymentService::class)->ensureLinks([$booking]);
 
         $customerEmail ??= $booking->customer_email;
 

@@ -14,7 +14,9 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 /**
- * Cobro del SALDO de una reserva con adelanto (payment_status = partial).
+ * Cobro del SALDO de una reserva con adelanto (payment_status = partial) y, desde
+ * el 21-dic, del PAGO de una reserva pendiente (payment_status = pending: "pagar
+ * después" o creada a mano en el panel). Ver Booking::hasPayableAmount().
  *
  * El admin (o el recordatorio automático) genera un PaymentLink con
  * purpose = 'balance' ligado a la reserva por booking_id. Pagar ese link NUNCA
@@ -41,7 +43,14 @@ class BalancePaymentService
             ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
             ->latest('id')
             ->get()
-            ->first(fn (PaymentLink $l) => PaymentPlan::toCents($l->amount) === PaymentPlan::toCents($booking->balance_due));
+            ->first(fn (PaymentLink $l) => PaymentPlan::toCents($l->amount) === $booking->payableCents()
+                // Reserva pendiente: si cambió la fecha del viaje el vencimiento del link quedó viejo; no se reutiliza.
+                && ($booking->payment_status !== 'pending' || $this->sameInstant($l->expires_at, $booking->paymentLinkDeadline())));
+    }
+
+    private function sameInstant(?Carbon $a, ?Carbon $b): bool
+    {
+        return $a === null || $b === null ? $a === $b : $a->getTimestamp() === $b->getTimestamp();
     }
 
     /**
@@ -57,21 +66,38 @@ class BalancePaymentService
             // Lock de la reserva: dos clics / admin + cron no crean dos links.
             $fresh = Booking::query()->whereKey($booking->id)->lockForUpdate()->first();
 
-            if (! $fresh || ! $fresh->hasPendingBalance()) {
-                throw new BalanceLinkException('Esta reserva no tiene un saldo pendiente por cobrar.');
+            if (! $fresh) {
+                throw new BalanceLinkException('La reserva ya no existe.');
             }
 
-            $amount = PaymentPlan::fromCents(PaymentPlan::toCents($fresh->balance_due));
+            // Mismo tour ya cargado por el llamador: evita una consulta extra por reserva.
+            if ($booking->relationLoaded('tour') && $booking->tour_id === $fresh->tour_id) {
+                $fresh->setRelation('tour', $booking->tour);
+            }
+
+            $pending = $fresh->payment_status === 'pending';
+
+            if ($pending && trim((string) $fresh->payment_reference) !== '') {
+                throw new BalanceLinkException('Esta reserva ya tiene una referencia de cobro: puede haber un pago en curso. Revísalo en Culqi/PayPal antes de generar un link.');
+            }
+
+            if (! $fresh->hasPayableAmount()) {
+                throw new BalanceLinkException('Esta reserva no tiene un pago pendiente por cobrar.');
+            }
+
+            $amount = PaymentPlan::fromCents($fresh->payableCents());
 
             if ($amount < PaymentLink::MIN_AMOUNT) {
-                throw new BalanceLinkException('El saldo es menor a US$'.number_format(PaymentLink::MIN_AMOUNT, 2).': cóbralo directamente y márcalo como pagado.');
+                throw new BalanceLinkException('El importe es menor a US$'.number_format(PaymentLink::MIN_AMOUNT, 2).': cóbralo directamente y márcalo como pagado.');
             }
 
-            $deadline = $fresh->balanceDeadline();
+            $deadline = $fresh->paymentLinkDeadline();
 
             if ($deadline !== null && $deadline->lte(now())) {
                 throw new BalanceLinkException(
-                    'El tour sale en menos de '.PaymentPlan::BALANCE_LINK_EXPIRES_HOURS_BEFORE.' horas: el link de pago ya no puede generarse. Cobra el saldo directamente y márcalo como pagado.'
+                    $fresh->payment_status === 'partial' || $deadline->ne($fresh->departureAt())
+                        ? 'El tour sale en menos de '.PaymentPlan::BALANCE_LINK_EXPIRES_HOURS_BEFORE.' horas: el link de pago ya no puede generarse. Cobra directamente y márcalo como pagado.'
+                        : 'El tour ya salió: el link de pago ya no puede generarse.'
                 );
             }
 
@@ -100,9 +126,9 @@ class BalancePaymentService
                 'customer_name' => $fresh->customer_name,
                 'customer_email' => $fresh->customer_email,
                 'customer_phone' => $fresh->customer_phone,
-                'note' => 'Saldo de la reserva '.$fresh->reference,
+                'note' => ($pending ? 'Pago de la reserva ' : 'Saldo de la reserva ').$fresh->reference,
                 'locale' => in_array($fresh->locale, ['es', 'en', 'pt'], true) ? $fresh->locale : 'es',
-                // Vence 48 h antes del tour (= balance_due_at de la reserva).
+                // Saldo/later/deposit: 48 h antes del tour (= balance_due_at). Reserva del operador: hora de salida.
                 'expires_at' => $deadline?->copy()->utc(),
                 'status' => 'pending',
                 'created_by' => $createdBy,
@@ -172,24 +198,37 @@ class BalancePaymentService
                 return false;
             }
 
-            if ($fresh->payment_status !== 'partial') {
+            // Reserva pendiente ("pagar después" / creada en el panel): el cobro es el PAGO completo,
+            // no un saldo. Sin referencia de cobro previa (si la hay puede haber un pago en curso).
+            $wasPending = $fresh->payment_status === 'pending';
+
+            if ($wasPending ? ! $fresh->isPendingPayable() : $fresh->payment_status !== 'partial') {
                 throw new BalanceLinkException('La reserva '.$fresh->reference.' no tiene un saldo pendiente (estado: '.$fresh->payment_status.').');
             }
 
             $paidCents = PaymentPlan::toCents($amount);
-            $balanceCents = PaymentPlan::toCents($fresh->balance_due);
+            $balanceCents = $fresh->payableCents();
             $remaining = max(0, $balanceCents - $paidCents);
             $settled = $remaining === 0;
 
-            $fresh->forceFill([
+            $attrs = [
                 'amount_paid' => PaymentPlan::fromCents(PaymentPlan::toCents($fresh->amount_paid) + $paidCents),
                 'balance_due' => PaymentPlan::fromCents($remaining),
                 'payment_status' => $settled ? 'paid' : 'partial',
                 'status' => $fresh->status === 'cancelled' ? 'cancelled' : 'confirmed',
-                'balance_paid_at' => $settled ? now() : null,
+                'balance_paid_at' => $settled && ! $wasPending ? now() : null,
                 'balance_payment_method' => $method,
                 'balance_payment_reference' => $reference,
-            ])->save();
+            ];
+
+            if ($wasPending) {
+                // Queda como un pago normal de la compra: método y referencia reales
+                // (el panel ya no dice "Pagar luego" y los webhooks de la pasarela la encuentran).
+                $attrs['payment_method'] = $method;
+                $attrs['payment_reference'] = $reference;
+            }
+
+            $fresh->forceFill($attrs)->save();
 
             if ($settled) {
                 $this->closeBalanceLinks($fresh, $link);
@@ -210,6 +249,66 @@ class BalancePaymentService
         });
     }
 
+    /**
+     * Link de pago VIGENTE de una reserva, creándolo si hace falta. NUNCA lanza ni envía correo:
+     * si no se puede (sin método de cobro, sin importe, plazo vencido, error), devuelve null.
+     *
+     * - pending: crea o reutiliza el link ligado ("pagar después", reservas del panel).
+     * - partial: solo reutiliza el link de saldo que ya exista (el de saldo lo genera el panel o el
+     *   recordatorio de 3 días, como siempre); no se crean links de saldo por visitar una página.
+     * - cualquier otro estado: null.
+     */
+    public function ensureLink(Booking $booking): ?PaymentLink
+    {
+        try {
+            if (! \Illuminate\Support\Facades\Schema::hasColumn('payment_links', 'purpose')) {
+                return null;
+            }
+
+            // Sin ningún método de cobro disponible no se toca nada (no hay nada que ofrecer).
+            if (! \App\Support\CheckoutInfo::paymentMethods()['any']) {
+                return null;
+            }
+
+            if ($booking->payment_status === 'partial') {
+                return $booking->hasPendingBalance() ? $this->activeLink($booking) : null;
+            }
+
+            if ($booking->payment_status !== 'pending') {
+                return null;
+            }
+
+            // Barato y sin lock: si no es cobrable ni se abre transacción.
+            if (! $booking->isPendingPayable()) {
+                return null;
+            }
+
+            return $this->createLink($booking, null, false);
+        } catch (\Throwable $e) {
+            // BalanceLinkException = plazo vencido / importe menor al mínimo: esperado, sin ruido.
+            if (! $e instanceof BalanceLinkException) {
+                Log::warning('booking.ensure_link.failed', ['booking' => $booking->reference, 'message' => $e->getMessage()]);
+            }
+
+            return null;
+        }
+    }
+
+    /**
+     * Asegura el link de pago de cada reserva SIN PAGAR de la lista (las demás se ignoran). Se llama
+     * justo antes de enviar un correo que lo muestra. Nunca lanza.
+     *
+     * @param  iterable<int, Booking>  $bookings
+     */
+    public function ensureLinks(iterable $bookings): void
+    {
+        foreach ($bookings as $booking) {
+            if ($booking instanceof Booking && $booking->payment_status === 'pending') {
+                $this->ensureLink($booking);
+            }
+        }
+    }
+
     /** Cobro manual (efectivo / transferencia / Yape): el admin lo registra desde el panel. */
     public function markPaidManually(Booking $booking, string $method, string $reference): bool
     {
@@ -217,7 +316,7 @@ class BalancePaymentService
     }
 
     /** Recibo al cliente + aviso interno. Best-effort: un fallo de correo no revierte el pago. */
-    public function notifyBalancePaid(Booking $booking): void
+    public function notifyBalancePaid(Booking $booking, bool $fullPayment = false): void
     {
         $booking->loadMissing('tour');
 
@@ -225,7 +324,7 @@ class BalancePaymentService
             try {
                 Mail::to($booking->customer_email)
                     ->locale($this->safeLocale($booking->locale))
-                    ->send(new BookingBalancePaid($booking));
+                    ->send(new BookingBalancePaid($booking, $fullPayment));
             } catch (\Throwable $e) {
                 Log::warning('booking.balance_paid.email_failed', ['booking' => $booking->reference, 'message' => $e->getMessage()]);
             }
@@ -235,11 +334,12 @@ class BalancePaymentService
             $recipients = app(BookingNotifier::class)->adminRecipients();
 
             if ($recipients !== []) {
+                $what = $fullPayment ? 'Pago cobrado' : 'Saldo cobrado';
                 Mail::raw(
-                    "Saldo cobrado de la reserva {$booking->reference} ({$booking->customer_name}): US$"
+                    "{$what} de la reserva {$booking->reference} ({$booking->customer_name}): US$"
                     .number_format((float) $booking->amount_paid, 2)." pagados en total, vía {$booking->balance_payment_method}"
                     ." (ref. {$booking->balance_payment_reference}). La reserva quedó PAGADA.",
-                    fn ($m) => $m->to($recipients)->subject("[Saldo pagado] {$booking->reference} — Lima View Tours")
+                    fn ($m) => $m->to($recipients)->subject(($fullPayment ? '[Pago recibido] ' : '[Saldo pagado] ')."{$booking->reference} — Lima View Tours")
                 );
             }
         } catch (\Throwable $e) {

@@ -29,6 +29,15 @@ class BookingBalanceLink extends Mailable
     {
         $locale = $this->booking->locale ?? app()->getLocale();
 
+        // Reserva que no pagó nada todavía: es el pago, no un saldo.
+        if ($this->booking->payment_status === 'pending') {
+            return new Envelope(subject: match ($locale) {
+                'en' => ($this->isReminder ? 'Reminder: pay for your booking ' : 'Pay for your booking ').$this->booking->reference.' (Lima View Tours)',
+                'pt' => ($this->isReminder ? 'Lembrete: pague a sua reserva ' : 'Pague a sua reserva ').$this->booking->reference.' (Lima View Tours)',
+                default => ($this->isReminder ? 'Recordatorio: paga tu reserva ' : 'Paga tu reserva ').$this->booking->reference.' (Lima View Tours)',
+            });
+        }
+
         $subject = match ($locale) {
             'en' => $this->isReminder
                 ? 'Reminder: pay the balance of your booking '.$this->booking->reference.' (Lima View Tours)'

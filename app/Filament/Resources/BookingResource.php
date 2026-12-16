@@ -366,7 +366,7 @@ class BookingResource extends Resource
                             ->url()
                             ->maxLength(500)
                             ->placeholder('https://...')
-                            ->helperText('Pega aquí el enlace de pago para enviárselo al cliente. Opcional.')
+                            ->helperText('Opcional. Si lo dejas vacío no pasa nada: cada reserva sin pagar ya tiene su link de pago automático (botón "Link de pago" en la lista). Si pegas uno aquí, el recordatorio de pago usa este.')
                             ->visible(fn (Forms\Get $get) => $get('payment_method') === 'payment_link')
                             ->columnSpanFull(),
                         ...(\App\Services\BookingCreationService::hasPlanColumns() ? [
@@ -378,7 +378,7 @@ class BookingResource extends Resource
                                 ->visibleOn('edit'),
                             Forms\Components\TextInput::make('balance_due')
                                 ->label('Saldo pendiente (US$)')
-                                ->helperText('Se paga con el link de saldo (botón "Generar link de saldo" en la lista de reservas).')
+                                ->helperText('Se paga con el link de pago (botón "Link de pago" en la lista de reservas).')
                                 ->disabled()
                                 ->dehydrated(false)
                                 ->visibleOn('edit'),
@@ -940,14 +940,19 @@ class BookingResource extends Resource
                         }
                     }),
                 Tables\Actions\Action::make('balanceLink')
-                    ->label('Generar link de saldo')
+                    ->label('Link de pago')
                     ->icon('heroicon-o-link')
                     ->color('success')
-                    ->visible(fn (Booking $record): bool => $record->hasPendingBalance())
-                    ->modalHeading('Link de pago del saldo')
-                    ->modalDescription(fn (Booking $record): string => 'Saldo pendiente: US$'.number_format((float) $record->balance_due, 2)
-                        .'. El link vence 48 horas antes del tour'
-                        .($record->balanceDeadline() ? ' ('.$record->balanceDeadline()->format('d/m/Y H:i').' hora de Lima)' : '').'.')
+                    ->visible(fn (Booking $record): bool => $record->hasPayableAmount())
+                    ->modalHeading('Link de pago de la reserva')
+                    ->modalDescription(fn (Booking $record): string => ($record->payment_status === 'pending'
+                            ? 'Importe a cobrar: US$'.number_format($record->payableCents() / 100, 2).'. '
+                            : 'Saldo pendiente: US$'.number_format($record->payableCents() / 100, 2).'. ')
+                        .'El cliente paga con tarjeta y la reserva se marca como pagada sola. El link vence '
+                        .(($deadline = $record->paymentLinkDeadline())
+                            ? 'el '.$deadline->format('d/m/Y H:i').' (hora de Lima)'
+                            : 'cuando se paga o se anula')
+                        .'.')
                     ->modalSubmitActionLabel('Generar')
                     ->form([
                         Forms\Components\Toggle::make('send_email')
@@ -966,12 +971,33 @@ class BookingResource extends Resource
                                 $service->sendLink($record->fresh(), $link);
                             }
 
-                            \Filament\Notifications\Notification::make()
+                            $notification = \Filament\Notifications\Notification::make()
                                 ->success()
-                                ->title(($data['send_email'] ?? true) ? 'Link de saldo enviado' : 'Link de saldo generado')
-                                ->body($link->url)
-                                ->persistent()
-                                ->send();
+                                ->title(($data['send_email'] ?? true) ? 'Link de pago enviado' : 'Link de pago generado')
+                                ->body(\App\Support\PayLinkMessage::linkUrl($record, $link))
+                                ->persistent();
+
+                            // Copiar con un clic (el script global del panel escucha data-copy-text) y, si hay
+                            // teléfono, abrir WhatsApp con el mensaje ya escrito.
+                            $actions = [
+                                \Filament\Notifications\Actions\Action::make('copy')
+                                    ->label('Copiar link')
+                                    ->button()
+                                    ->extraAttributes([
+                                        'data-copy-text' => \App\Support\PayLinkMessage::linkUrl($record, $link),
+                                        'data-copy-message' => 'Link copiado',
+                                    ]),
+                            ];
+
+                            if ($wa = \App\Support\PayLinkMessage::whatsappUrl($record, $link)) {
+                                $actions[] = \Filament\Notifications\Actions\Action::make('whatsapp')
+                                    ->label('Enviar por WhatsApp')
+                                    ->button()
+                                    ->color('gray')
+                                    ->url($wa, shouldOpenInNewTab: true);
+                            }
+
+                            $notification->actions($actions)->send();
                         } catch (\App\Exceptions\BalanceLinkException $e) {
                             \Filament\Notifications\Notification::make()->danger()->title('No se pudo generar el link')->body($e->getMessage())->send();
                         } catch (\Throwable $e) {
@@ -982,6 +1008,36 @@ class BookingResource extends Resource
                             ]);
                             \Filament\Notifications\Notification::make()->danger()->title('No se pudo enviar el correo')->body('El link se generó; revisa la dirección del cliente o reinténtalo. El detalle quedó en el registro.')->send();
                         }
+                    }),
+                Tables\Actions\Action::make('payLinkWhatsapp')
+                    ->label('Enviar link por WhatsApp')
+                    ->icon('heroicon-o-chat-bubble-left-right')
+                    ->color('success')
+                    ->visible(fn (Booking $record): bool => $record->hasPayableAmount()
+                        && \App\Support\PayLinkMessage::phoneDigits($record->customer_phone) !== null)
+                    ->modalHeading('Enviar el link de pago por WhatsApp')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Cerrar')
+                    ->modalContent(function (Booking $record): \Illuminate\Contracts\View\View {
+                        abort_unless(auth()->check(), 403);
+
+                        $link = null;
+                        $error = null;
+
+                        try {
+                            $link = app(\App\Services\BalancePaymentService::class)->createLink($record, auth()->id(), false);
+                        } catch (\App\Exceptions\BalanceLinkException $e) {
+                            $error = $e->getMessage();
+                        } catch (\Throwable $e) {
+                            \Illuminate\Support\Facades\Log::warning('booking.pay_link_whatsapp.failed', ['booking' => $record->reference, 'message' => $e->getMessage()]);
+                            $error = 'No se pudo preparar el link. Inténtalo de nuevo.';
+                        }
+
+                        return view('filament.partials.pay-link-whatsapp', [
+                            'booking' => $record,
+                            'link' => $link,
+                            'error' => $error,
+                        ]);
                     }),
                 Tables\Actions\Action::make('markBalancePaid')
                     ->label('Marcar saldo pagado')

@@ -5,16 +5,15 @@ namespace App\Http\Controllers;
 use App\Exceptions\PaymentLinkUnavailableException;
 use App\Exceptions\PayPalCardDeclinedException;
 use App\Exceptions\UnbookableDateException;
-use App\Models\BlockedDate;
 use App\Models\Booking;
 use App\Models\PaymentLink;
 use App\Exceptions\CulqiChargeDeclinedException;
 use App\Services\BalancePaymentService;
 use App\Services\BookingCreationService;
 use App\Services\BookingNotifier;
+use App\Services\PaymentLinkBookingService;
 use App\Services\PaymentService;
 use App\Services\PayPalService;
-use App\Support\BookingCalendar;
 use App\Support\CheckoutInfo;
 use App\Support\PaymentPlan;
 use Illuminate\Http\JsonResponse;
@@ -59,6 +58,7 @@ class PaymentLinkController extends Controller
         private readonly BookingNotifier $notifier,
         private readonly BalancePaymentService $balance,
         private readonly PaymentService $culqi,
+        private readonly PaymentLinkBookingService $linkBookings,
     ) {}
 
     /**
@@ -89,8 +89,8 @@ class PaymentLinkController extends Controller
                 'isBalance' => (bool) $link?->isBalance(),
                 'booking' => $link?->isBalance() ? $link->booking : null,
                 'balancePayable' => $link ? $link->balanceIsPayable() : false,
-                // Tarjeta (Culqi) en el link de saldo: el front la pinta si está activa.
-                'culqiEnabled' => (bool) $link?->isBalance() && CheckoutInfo::paymentMethods()['culqi'],
+                // Tarjeta (Culqi): link suelto y de saldo; el front la pinta si está activa.
+                'culqiEnabled' => $link !== null && CheckoutInfo::paymentMethods()['culqi'],
                 'culqiPublicKey' => config('services.culqi.public_key'),
                 'culqiChargeUrl' => $link ? route('payment-links.culqi.charge', ['code' => $link->code, 'lang' => app()->getLocale()]) : null,
             ], $link ? 200 : 404)
@@ -298,19 +298,10 @@ class PaymentLinkController extends Controller
                 // Revalida la fecha (si el link tiene una fija) ANTES de
                 // capturar dinero real — mismo principio que
                 // CheckoutController::assertBookableDates().
-                if ($link->travel_date) {
-                    $travelDate = $link->travel_date->toDateString();
-
-                    // Operator-created links are exempt from the daily booking cutoff
-                    // (the operator decides); only a departure that already
-                    // happened (Lima clock, tour's departure time) is refused.
-                    if (! BookingCalendar::isUpcoming($travelDate, $link->tour)) {
-                        throw new UnbookableDateException($travelDate, $link->tour_id);
-                    }
-
-                    if (BlockedDate::isBlocked($travelDate, $link->tour_id)) {
-                        throw new UnbookableDateException($travelDate, $link->tour_id);
-                    }
+                // (Los links del operador están exentos del corte diario; solo una salida ya
+                // ocurrida o un día bloqueado se rechaza.)
+                if (! PaymentLinkBookingService::dateIsBookable($link)) {
+                    throw new UnbookableDateException($link->travel_date->toDateString(), $link->tour_id);
                 }
 
                 // GET del pedido en PayPal y comparación del importe contra
@@ -456,160 +447,19 @@ class PaymentLinkController extends Controller
             return $this->finishBalancePayment($link, 'paypal', $captureId, (string) ($validated['customer_email'] ?? ''), $locale, $step1['already_paid']);
         }
 
-        if ($step1['already_paid']) {
-            $booking = $link->booking_id ? Booking::find($link->booking_id) : null;
-
-            if (! $booking) {
-                // Ventana minúscula: el paso 2 (creación de la reserva) de
-                // OTRA request concurrente todavía no terminó. No es un
-                // error del comprador — pedirle que espere, nunca que
-                // reintente el pago (ya se cobró).
-                return response()->json([
-                    'success' => false,
-                    'code' => 'payment_captured_booking_pending',
-                    'message' => __('payment_links.processing_wait'),
-                    'reference' => $captureId,
-                ], 200);
-            }
-
-            // B-7: un replay con el code+orderID de OTRA persona no debe
-            // cargar la reserva ajena en la sesión de quien pregunta (la
-            // página de gracias mostraría su PII) ni disparar de nuevo el
-            // evento de conversión. Solo se rellena la sesión cuando el
-            // correo que llega en ESTE request coincide con el de la
-            // reserva — cubre el caso real (doble clic / reintento de red
-            // del MISMO comprador) sin abrir la puerta a un tercero.
-            if (strcasecmp(trim($validated['customer_email']), (string) $booking->customer_email) === 0) {
-                session()->put('last_bookings', collect([$booking])->toArray());
-                session()->put('conversion_pending', true);
-            } else {
-                Log::warning('payment_link.capture.replay_email_mismatch', [
-                    'code' => $this->maskCode($code),
-                    'booking_id' => $booking->id,
-                ]);
-            }
-
-            return response()->json([
-                'success' => true,
-                'redirect' => route('checkout.thanks', ['locale' => $locale]),
-            ]);
-        }
-
-        // M-2: se re-toma el lock de la MISMA fila (misma que usa el
-        // webhook para reconciliar) y se re-chequea booking_id ANTES de
-        // crear — si PAYMENT.CAPTURE.COMPLETED llegó y el webhook ya creó
-        // la Booking mientras este request hacía la captura, se reutiliza
-        // esa reserva en vez de crear una segunda.
-        try {
-            $result = DB::transaction(function () use ($link, $validated, $captureId, $locale) {
-                $fresh = PaymentLink::where('id', $link->id)->lockForUpdate()->first();
-
-                if ($fresh->booking_id) {
-                    return ['booking' => Booking::find($fresh->booking_id), 'created' => false];
-                }
-
-                // N-1 (decisión del coordinador): el re-chequeo anti-duplicado
-                // no se fía SOLO de $fresh->booking_id — también pregunta si
-                // YA existe una Booking con esta misma referencia de cobro
-                // (por ejemplo, si el webhook la creó y el forceFill()
-                // de más abajo que enlaza booking_id no llegó a correr por
-                // cualquier motivo). Evita crear una segunda reserva para el
-                // mismo dinero cobrado una sola vez.
-                $existingBooking = Booking::where('payment_reference', $captureId)->first();
-
-                if ($existingBooking) {
-                    $fresh->forceFill(['booking_id' => $existingBooking->id])->save();
-
-                    return ['booking' => $existingBooking, 'created' => false];
-                }
-
-                $item = [
-                    'tour_id' => $fresh->tour_id,
-                    'title_snapshot' => $fresh->tour?->title_es ?? __('payment_links.generic_tour_name'),
-                    'travel_date' => $fresh->travel_date?->toDateString(),
-                    'adults' => $fresh->adults,
-                    'children' => $fresh->children,
-                    // El link tiene un monto plano (no precio-por-persona),
-                    // así que unit_price es una derivada informativa para
-                    // el registro del Booking (mismas columnas que el
-                    // checkout), repartiendo el total entre los pasajeros.
-                    'unit_price' => round(((float) $fresh->amount) / max(1, $fresh->total_pax), 2),
-                    'subtotal' => (float) $fresh->amount,
-                ];
-
-                $customer = [
-                    'customer_name' => $validated['customer_name'],
-                    'customer_email' => $validated['customer_email'],
-                    'customer_phone' => $validated['customer_phone'] ?? null,
-                    'travel_date' => $item['travel_date'],
-                    'pickup_point' => null,
-                    'pickup_detail' => null,
-                ];
-
-                $bookings = $this->bookingCreator->createBookings(
-                    collect([$item]), $customer, 'payment_link', $captureId, true, $locale
-                );
-
-                $newBooking = $bookings->first();
-
-                $fresh->forceFill(['booking_id' => $newBooking->id])->save();
-
-                return ['booking' => $newBooking, 'created' => true, 'bookings' => $bookings, 'customer' => $customer];
-            });
-
-            $booking = $result['booking'];
-
-            if ($result['created']) {
-                Log::info('payment_link.paid', [
-                    'code' => $this->maskCode($link->code),
-                    'order_id' => $link->paypal_order_id,
-                    'capture_id' => $captureId,
-                    'booking_id' => $booking->id,
-                ]);
-
-                $this->notifier->send($result['bookings'], true, $result['customer']['customer_email']);
-            } else {
-                Log::info('payment_link.capture.booking_already_created_by_webhook', [
-                    'code' => $this->maskCode($link->code),
-                    'booking_id' => $booking->id,
-                ]);
-            }
-
-            session()->put('last_bookings', collect([$booking])->toArray());
-            session()->put('conversion_pending', true);
-
-            return response()->json([
-                'success' => true,
-                'redirect' => route('checkout.thanks', ['locale' => $locale]),
-            ]);
-
-        } catch (\Throwable $e) {
-            // El dinero YA se cobró (constancia durable dejada arriba en
-            // $link->paypal_capture_id/paid_at) y la reserva no se pudo
-            // crear. No hay reintento seguro: mismo contrato que
-            // CheckoutController::paypalCaptureOrder() para este caso.
-            Log::error('payment_link.capture_succeeded_booking_failed', [
-                'code' => $this->maskCode($link->code),
-                'order_id' => $link->paypal_order_id,
-                'capture_id' => $captureId,
-                'message' => $e->getMessage(),
-            ]);
-
-            $this->notifyAdminOfCaptureWriteFailure($link->code, $link->paypal_order_id, $captureId, $e);
-
-            return response()->json([
-                'success' => false,
-                'code' => 'payment_captured_booking_pending',
-                'message' => __('payment_links.captured_booking_pending', ['reference' => $captureId]),
-                'reference' => $captureId,
-            ], 200);
-        }
+        return $this->finishStandalonePayment($link, 'PayPal', $captureId, $validated, $locale, $step1['already_paid']);
     }
 
     /**
-     * Paga el SALDO con tarjeta (Culqi): token de un solo uso -> cargo -> reserva
-     * pagada. Solo para links purpose=balance. El monto sale SIEMPRE del link
-     * (que a su vez debe coincidir con el saldo de la reserva), nunca del request.
+     * Paga con tarjeta (Culqi): token de un solo uso -> cargo -> reserva.
+     *
+     * - Link de SALDO / de pago de una reserva existente (purpose=balance): liquida la reserva
+     *   ligada, nunca crea una nueva. El monto sale del link, que debe coincidir con lo que se
+     *   cobraría hoy por esa reserva.
+     * - Link SUELTO (purpose=standalone): cobra el monto del link y crea la reserva UNA sola vez,
+     *   con los datos del comprador validados aquí (mismas reglas que captureOrder()).
+     *
+     * El monto sale SIEMPRE del link, nunca del request.
      */
     public function culqiCharge(Request $request, string $code): JsonResponse
     {
@@ -619,19 +469,25 @@ class PaymentLinkController extends Controller
             return response()->json(['success' => false, 'message' => __('checkout_culqi.unavailable')], 503);
         }
 
+        $link = PaymentLink::with(['booking', 'tour'])->where('code', $code)->first();
+
+        if (! $link) {
+            return response()->json(['success' => false, 'message' => __('payment_links.not_found')], 404);
+        }
+
+        // En un link de SALDO el pagador es el cliente de la reserva: sus datos vienen de la reserva.
+        // En uno suelto, nombre y correo son obligatorios (con ellos se crea la reserva).
+        $personRule = $link->isBalance() ? 'nullable' : 'required';
+
         $validated = $request->validate([
             'culqi_token' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9_]+$/'],
-            'customer_email' => ['nullable', 'email', 'max:255'],
+            'customer_name' => [$personRule, 'string', 'max:255'],
+            'customer_email' => [$personRule, 'email', 'max:255'],
+            'customer_phone' => ['nullable', 'string', 'regex:/^\+?\d{7,15}$/'],
         ], [
             'culqi_token.required' => __('checkout_culqi.token_missing'),
             'culqi_token.regex' => __('checkout_culqi.token_missing'),
         ]);
-
-        $link = PaymentLink::with('booking')->where('code', $code)->first();
-
-        if (! $link || ! $link->isBalance()) {
-            return response()->json(['success' => false, 'message' => __('payment_links.not_found')], 404);
-        }
 
         $link->checkAndExpire();
         $link->refresh();
@@ -644,6 +500,11 @@ class PaymentLinkController extends Controller
             return response()->json(['success' => false, 'message' => $this->unavailableMessage($link, 'balance_changed')], 422);
         }
 
+        // Fecha ya no reservable: se rechaza ANTES de cobrar (igual que en PayPal).
+        if (! $link->isBalance() && ! PaymentLinkBookingService::dateIsBookable($link)) {
+            return response()->json(['success' => false, 'message' => __('booking.date_outdated')], 422);
+        }
+
         // Un solo cargo en vuelo por link (doble clic / dos pestañas).
         $mutex = Cache::lock('culqi-link:'.$link->id, 90);
         if (! $mutex->get()) {
@@ -651,7 +512,7 @@ class PaymentLinkController extends Controller
         }
 
         $chargeId = null;
-        $booking = $link->booking;
+        $buyer = [];
 
         try {
             // Re-lectura bajo el mutex: otra request pudo pagarlo mientras esperaba.
@@ -662,27 +523,44 @@ class PaymentLinkController extends Controller
                 return response()->json(['success' => false, 'message' => $this->unavailableMessage($link, 'balance_changed')], 422);
             }
 
-            $amountCents = PaymentPlan::toCents($link->amount);
-            $email = $booking->customer_email ?: ($validated['customer_email'] ?? null);
+            if (! $link->isBalance() && ! PaymentLinkBookingService::dateIsBookable($link)) {
+                return response()->json(['success' => false, 'message' => __('booking.date_outdated')], 422);
+            }
 
-            if ($amountCents <= 0 || ! $email) {
+            $booking = $link->isBalance() ? $link->booking : null;
+
+            $buyer = [
+                'name' => $booking?->customer_name ?? ($validated['customer_name'] ?? null),
+                'email' => $booking?->customer_email ?: ($validated['customer_email'] ?? null),
+                'phone' => $booking?->customer_phone ?? ($validated['customer_phone'] ?? null),
+            ];
+
+            $amountCents = PaymentPlan::toCents($link->amount);
+
+            if ($amountCents <= 0 || ! $buyer['email']) {
                 return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 422);
             }
+
+            [$kind, $description] = match (true) {
+                ! $link->isBalance() => ['payment_link', 'Lima View Tours - link de pago'],
+                $booking->payment_status === 'pending' => ['booking_payment', 'Lima View Tours - pago '.$booking->reference],
+                default => ['balance', 'Lima View Tours - saldo '.$booking->reference],
+            };
 
             $charge = $this->culqi->createCharge([
                 'amount' => $amountCents,
                 'currency_code' => 'USD',
-                'email' => $email,
+                'email' => $buyer['email'],
                 'source_id' => $validated['culqi_token'],
                 'capture' => true,
-                'description' => mb_substr('Lima View Tours - saldo '.$booking->reference, 0, 80),
-                'metadata' => [
+                'description' => mb_substr($description, 0, 80),
+                'metadata' => array_filter([
                     'locale' => $locale,
-                    'kind' => 'balance',
-                    'booking' => $booking->reference,
+                    'kind' => $kind,
+                    'booking' => $booking?->reference,
                     'payment_link' => $this->maskCode($link->code),
                     'charged_now' => number_format(PaymentPlan::fromCents($amountCents), 2, '.', ''),
-                ],
+                ]),
             ]);
 
             $chargeId = (string) ($charge['id'] ?? '');
@@ -703,20 +581,32 @@ class PaymentLinkController extends Controller
                 ], 402);
             }
 
-            // Dinero cobrado: constancia durable AHORA (mismo patrón M-3 que PayPal).
-            DB::transaction(function () use ($link, $chargeId, $booking) {
+            // Dinero cobrado: constancia durable AHORA (mismo patrón M-3 que PayPal). `buyer_*` guarda
+            // los datos REALES del comprador: si crear la reserva falla después, es lo único que le
+            // queda al webhook / a un humano para armarla.
+            DB::transaction(function () use ($link, $chargeId, $buyer) {
                 $fresh = PaymentLink::where('id', $link->id)->lockForUpdate()->first();
                 $fresh->forceFill([
                     'culqi_charge_id' => $chargeId,
                     'paid_at' => now(),
                     'status' => 'paid',
-                    'buyer_name' => $booking->customer_name,
-                    'buyer_email' => $booking->customer_email,
-                    'buyer_phone' => $booking->customer_phone,
+                    'buyer_name' => $buyer['name'],
+                    'buyer_email' => $buyer['email'],
+                    'buyer_phone' => $buyer['phone'],
                 ])->save();
             });
 
-            return $this->finishBalancePayment($link->refresh(), 'culqi', $chargeId, (string) $booking->customer_email, $locale, false);
+            $link->refresh();
+
+            if ($link->isBalance()) {
+                return $this->finishBalancePayment($link, 'culqi', $chargeId, (string) $buyer['email'], $locale, false);
+            }
+
+            return $this->finishStandalonePayment($link, 'Culqi', $chargeId, [
+                'customer_name' => $buyer['name'],
+                'customer_email' => $buyer['email'],
+                'customer_phone' => $buyer['phone'],
+            ], $locale, false);
 
         } catch (CulqiChargeDeclinedException $e) {
             Log::info('payment_link.culqi_charge.declined', [
@@ -737,13 +627,17 @@ class PaymentLinkController extends Controller
             ]);
 
             if ($chargeId !== null) {
-                // Cobrado pero no registrado: rastro aislado + aviso al admin. NO invita a reintentar.
-                PaymentLink::where('id', $link->id)->update([
+                // Cobrado pero no registrado: rastro aislado (con los datos del comprador, para que el
+                // webhook pueda completar la reserva) + aviso al admin. NO invita a reintentar.
+                PaymentLink::where('id', $link->id)->update(array_filter([
                     'culqi_charge_id' => $chargeId,
                     'paid_at' => $link->paid_at ?? now(),
                     'status' => 'paid',
-                ]);
-                $this->notifyAdminOfCaptureWriteFailure($link->code, null, $chargeId, $e);
+                    'buyer_name' => $link->buyer_name ?? ($buyer['name'] ?? null),
+                    'buyer_email' => $link->buyer_email ?? ($buyer['email'] ?? null),
+                    'buyer_phone' => $link->buyer_phone ?? ($buyer['phone'] ?? null),
+                ], fn ($v) => $v !== null));
+                $this->notifyAdminOfCaptureWriteFailure($link->code, null, $chargeId, $e, 'Culqi');
 
                 return response()->json([
                     'success' => false,
@@ -757,6 +651,102 @@ class PaymentLinkController extends Controller
 
         } finally {
             $mutex->release();
+        }
+    }
+
+    /**
+     * Cierre común (PayPal y Culqi) del pago de un link SUELTO: crea la reserva UNA sola vez
+     * (PaymentLinkBookingService, bajo el lock del link), avisa y deja la sesión lista para la
+     * página de gracias. Idempotente: un replay no crea una segunda reserva ni re-dispara la conversión.
+     *
+     * @param  string  $gateway  nombre para el aviso al admin: PayPal | Culqi
+     * @param  array{customer_name: string, customer_email: string, customer_phone?: ?string}  $validated
+     */
+    private function finishStandalonePayment(PaymentLink $link, string $gateway, string $reference, array $validated, string $locale, bool $alreadyPaid): JsonResponse
+    {
+        if ($alreadyPaid) {
+            $booking = $link->booking_id ? Booking::find($link->booking_id) : null;
+
+            if (! $booking) {
+                // Ventana minúscula: el paso 2 (creación de la reserva) de OTRA request concurrente
+                // todavía no terminó. No es un error del comprador — pedirle que espere, nunca
+                // que reintente el pago (ya se cobró).
+                return response()->json([
+                    'success' => false,
+                    'code' => 'payment_captured_booking_pending',
+                    'message' => __('payment_links.processing_wait'),
+                    'reference' => $reference,
+                ], 200);
+            }
+
+            // B-7: un replay con el code+orderID de OTRA persona no debe cargar la reserva ajena en
+            // la sesión de quien pregunta (la página de gracias mostraría su PII) ni disparar de nuevo
+            // el evento de conversión. Solo se rellena la sesión cuando el correo de ESTE request
+            // coincide con el de la reserva.
+            if (strcasecmp(trim((string) ($validated['customer_email'] ?? '')), (string) $booking->customer_email) === 0) {
+                session()->put('last_bookings', collect([$booking])->toArray());
+                session()->put('conversion_pending', true);
+            } else {
+                Log::warning('payment_link.capture.replay_email_mismatch', [
+                    'code' => $this->maskCode($link->code),
+                    'booking_id' => $booking->id,
+                ]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'redirect' => route('checkout.thanks', ['locale' => $locale]),
+            ]);
+        }
+
+        // M-2: el lock de la MISMA fila que usa el webhook y el re-chequeo de booking_id dentro del
+        // servicio: si el webhook ya creó la reserva mientras este request hacía el cobro, se reutiliza.
+        try {
+            $result = $this->linkBookings->createForPaidLink($link->id, $reference, $validated, $locale);
+            $booking = $result['booking'];
+
+            if ($result['created']) {
+                Log::info('payment_link.paid', [
+                    'code' => $this->maskCode($link->code),
+                    'gateway' => $gateway,
+                    'reference' => $reference,
+                    'booking_id' => $booking->id,
+                ]);
+
+                $this->notifier->send($result['bookings'], true, $result['customer']['customer_email']);
+            } else {
+                Log::info('payment_link.capture.booking_already_created_by_webhook', [
+                    'code' => $this->maskCode($link->code),
+                    'booking_id' => $booking->id,
+                ]);
+            }
+
+            session()->put('last_bookings', collect([$booking])->toArray());
+            session()->put('conversion_pending', true);
+
+            return response()->json([
+                'success' => true,
+                'redirect' => route('checkout.thanks', ['locale' => $locale]),
+            ]);
+
+        } catch (\Throwable $e) {
+            // El dinero YA se cobró (constancia durable dejada en el link) y la reserva no se pudo
+            // crear. No hay reintento seguro: mismo contrato que CheckoutController.
+            Log::error('payment_link.capture_succeeded_booking_failed', [
+                'code' => $this->maskCode($link->code),
+                'gateway' => $gateway,
+                'reference' => $reference,
+                'message' => $e->getMessage(),
+            ]);
+
+            $this->notifyAdminOfCaptureWriteFailure($link->code, $link->paypal_order_id, $reference, $e, $gateway);
+
+            return response()->json([
+                'success' => false,
+                'code' => 'payment_captured_booking_pending',
+                'message' => __('payment_links.captured_booking_pending', ['reference' => $reference]),
+                'reference' => $reference,
+            ], 200);
         }
     }
 
@@ -783,6 +773,9 @@ class PaymentLinkController extends Controller
                 'reference' => $reference,
             ], 200);
         }
+
+        // Reserva que estaba pendiente de pago (nunca pagó nada): esto es el PAGO completo, no un saldo.
+        $wasPending = $booking->payment_status === 'pending';
 
         try {
             $settledNow = $this->balance->settle($booking, $type, $reference, (float) $link->amount, $link);
@@ -812,7 +805,7 @@ class PaymentLinkController extends Controller
                 'type' => $type,
             ]);
 
-            $this->balance->notifyBalancePaid($booking);
+            $this->balance->notifyBalancePaid($booking, $wasPending);
         }
 
         // B-7: un replay con el code de OTRA persona no debe cargar la reserva
@@ -822,10 +815,12 @@ class PaymentLinkController extends Controller
 
         if ($sameOwner) {
             session()->put('last_bookings', collect([$booking->fresh()])->toArray());
+            // Pago de una reserva que estaba pendiente = compra normal pagada al 100% (evento purchase);
+            // pago de un saldo = evento balance_payment, como siempre.
             session()->put('last_payment', [
-                'kind' => 'balance',
+                'kind' => $wasPending ? 'booking' : 'balance',
                 'type' => $type,
-                'mode' => 'balance',
+                'mode' => $wasPending ? 'full' : 'balance',
                 'amount' => (float) $link->amount,
                 'balance' => 0.0,
                 'total' => (float) $booking->total_price,
@@ -1003,7 +998,7 @@ class PaymentLinkController extends Controller
      * Best-effort: un fallo de correo se loguea pero no cambia la respuesta
      * ya decidida al comprador.
      */
-    private function notifyAdminOfCaptureWriteFailure(string $code, ?string $orderId, ?string $captureId, \Throwable $e): void
+    private function notifyAdminOfCaptureWriteFailure(string $code, ?string $orderId, ?string $captureId, \Throwable $e, string $gateway = 'PayPal'): void
     {
         try {
             $recipients = $this->notifier->adminRecipients();
@@ -1013,11 +1008,11 @@ class PaymentLinkController extends Controller
             }
 
             Mail::raw(
-                "Un cobro de PayPal para el link de pago {$this->maskCode($code)} se capturó correctamente "
-                ."(capture_id: {$captureId}, order_id: {$orderId}), pero la reserva no se pudo confirmar "
+                "Un cobro de {$gateway} para el link de pago {$this->maskCode($code)} se capturó correctamente "
+                ."(id del cobro: {$captureId}, order_id: {$orderId}), pero la reserva no se pudo confirmar "
                 ."automáticamente. Motivo técnico: {$e->getMessage()}\n\n"
                 .'Revisa el link en /admin/payment-links y, si hace falta, crea la reserva a mano desde el panel. '
-                .'NO se debe volver a cobrar: el pago ya está registrado en PayPal.',
+                ."NO se debe volver a cobrar: el pago ya está registrado en {$gateway}.",
                 function ($m) use ($recipients) {
                     $m->to($recipients)->subject('[Acción requerida] Cobro capturado sin reserva — Lima View Tours');
                 }

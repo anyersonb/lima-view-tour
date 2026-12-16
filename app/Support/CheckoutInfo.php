@@ -74,10 +74,16 @@ class CheckoutInfo
     public static function paymentMethods(): array
     {
         $paypal = \App\Services\PayPalService::availableForCustomers();
-        $culqi = (bool) config('services.culqi.enabled')
-            && filled(config('services.culqi.public_key'))
-            && filled(config('services.culqi.secret_key'));
+        $culqi = self::culqiAvailable();
 
         return ['paypal' => $paypal, 'culqi' => $culqi, 'any' => $paypal || $culqi];
+    }
+
+    /** Culqi (tarjeta) encendido y con sus dos llaves cargadas. */
+    public static function culqiAvailable(): bool
+    {
+        return (bool) config('services.culqi.enabled')
+            && filled(config('services.culqi.public_key'))
+            && filled(config('services.culqi.secret_key'));
     }
 }
