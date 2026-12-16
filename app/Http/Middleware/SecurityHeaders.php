@@ -20,7 +20,7 @@ class SecurityHeaders
         'script-src' => "'self' 'unsafe-inline' 'unsafe-eval' "
             .'https://checkout.culqi.com https://js.culqi.com https://*.culqi.com '
             // Culqi3DS (3ds.culqi.com, ya cubierto por *.culqi.com) carga el perfilado antifraude de Cybersource.
-            .'https://h.online-metrix.net https://m.vnforapps.com '
+            .'https://*.online-metrix.net https://m.vnforapps.com '
             .'https://www.paypal.com https://*.paypal.com https://*.paypalobjects.com '
             .'https://cdnjs.cloudflare.com '
             .'https://www.googletagmanager.com https://www.google-analytics.com '
@@ -36,11 +36,13 @@ class SecurityHeaders
         'font-src' => "'self' https://fonts.gstatic.com https://fonts.bunny.net https://*.tacdn.com https://*.culqi.com data:",
         'img-src' => "'self' data: https: blob:",
         // 3DS: la librería abre iframes de Cardinal Commerce (recolección de dispositivo y desafío del banco) y el de perfilado antifraude.
-        'frame-src' => 'https://*.culqi.com https://*.cardinalcommerce.com https://*.cardinaltrusted.com https://h.online-metrix.net https://m.vnforapps.com https://www.googletagmanager.com '
+        'frame-src' => 'https://*.culqi.com https://*.cardinalcommerce.com https://*.cardinaltrusted.com https://*.online-metrix.net https://m.vnforapps.com https://www.googletagmanager.com '
             .'https://www.paypal.com https://*.paypal.com '
             .'https://www.tripadvisor.com https://*.tripadvisor.com '
             .'https://www.google.com',
         'connect-src' => "'self' https://api.culqi.com https://*.culqi.com "
+            // Perfilado antifraude de Culqi3DS.
+            .'https://*.online-metrix.net https://m.vnforapps.com '
             .'https://www.paypal.com https://*.paypal.com https://*.paypalobjects.com '
             .'https://www.google-analytics.com '
             .'https://maps.googleapis.com https://maps.gstatic.com '
@@ -53,7 +55,7 @@ class SecurityHeaders
         'object-src' => "'none'",
         'base-uri' => "'self'",
         // 3DS: Culqi3DS envía formularios a Cardinal (recolección de dispositivo y step-up) dentro de sus iframes.
-        'form-action' => "'self' https://checkout.culqi.com https://*.cardinalcommerce.com https://www.paypal.com https://*.paypal.com https://www.facebook.com",
+        'form-action' => "'self' https://checkout.culqi.com https://*.cardinalcommerce.com https://*.cardinaltrusted.com https://www.paypal.com https://*.paypal.com https://www.facebook.com",
     ];
 
     /**

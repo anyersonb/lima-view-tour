@@ -503,7 +503,13 @@ class CulqiThreeDsTest extends TestCase
         $this->assertStringContainsString('https://*.cardinalcommerce.com', $csp);
         $this->assertMatchesRegularExpression('/frame-src[^;]*cardinalcommerce[^;]*cardinaltrusted/', $csp);
         $this->assertMatchesRegularExpression('/form-action[^;]*cardinalcommerce/', $csp);
-        $this->assertMatchesRegularExpression('/script-src[^;]*h\.online-metrix\.net/', $csp);
+        // Sin este destino la ventana del banco nunca aparece (Cruise/Collect en cas.client.cardinaltrusted.com).
+        $this->assertMatchesRegularExpression('/form-action[^;]*https:\/\/\*\.cardinaltrusted\.com/', $csp);
+        // El perfilado salta entre subdominios (h., h64.) y también usa connect-src.
+        foreach (['script-src', 'frame-src', 'connect-src'] as $directive) {
+            $this->assertMatchesRegularExpression('/'.$directive.'[^;]*https:\/\/\*\.online-metrix\.net/', $csp);
+            $this->assertMatchesRegularExpression('/'.$directive.'[^;]*https:\/\/m\.vnforapps\.com/', $csp);
+        }
         // Segundo perfilado antifraude que carga 3ds.culqi.com (tags.js).
         $this->assertMatchesRegularExpression('/script-src[^;]*m\.vnforapps\.com/', $csp);
         $this->assertDoesNotMatchRegularExpression('/form-action[^;]*\*[^.]/', $csp);
