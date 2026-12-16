@@ -43,7 +43,7 @@ class PaymentAlertService
             'La reserva '.($booking?->reference ?? '(sin reserva)').' ('.($booking?->customer_name ?? '').") YA estaba pagada y entró un segundo cobro.\n\n"
             ."Cobro que vale: {$previous}\n"
             ."Cobro a DEVOLVER: {$newReference} ({$gateway}), US$".number_format($amount, 2)."\n\n"
-            ."Qué hacer: entra al panel de {$gateway}, busca ese cobro y devuélvelo completo. Al cliente ya se le dijo que se lo devolveremos.\n"
+            ."Qué hacer: entra al panel de {$gateway}, busca ese cobro y devuélvelo completo. Después escríbele al cliente para avisarle de la devolución.\n"
             .'La reserva no cambió: sigue pagada.',
             ['booking' => $booking?->reference, 'new_reference' => $newReference, 'recorded' => array_values($known), 'amount' => $amount, 'payment_link_id' => $link?->id]);
     }
