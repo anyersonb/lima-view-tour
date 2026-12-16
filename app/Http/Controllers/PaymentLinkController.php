@@ -563,6 +563,7 @@ class PaymentLinkController extends Controller
         $chargeId = null;
         $buyer = [];
         $attemptId = PaymentAttempt::newId();
+        $submitted = false;
 
         try {
             // Re-lectura bajo el mutex: otra request pudo pagarlo mientras esperaba.
@@ -630,6 +631,8 @@ class PaymentLinkController extends Controller
                 return response()->json(['success' => false, 'code' => 'amount_changed', 'message' => __('payment_links.amount_changed')], 409);
             }
 
+            $submitted = true;
+
             return $this->submitLinkCharge($request, $link, $code, $attemptId, $buyer, [
                 'amount_cents' => $amountCents,
                 'kind' => $kind,
@@ -642,8 +645,15 @@ class PaymentLinkController extends Controller
             ]);
 
         } catch (\Throwable $e) {
-            // Antes de mandar nada a Culqi (el cargo y sus fallos los atiende submitLinkCharge).
             Log::error('payment_link.culqi_charge.error', ['code' => $this->maskCode($code), 'attempt_id' => $attemptId, 'message' => CulqiThreeDS::scrub($e->getMessage(), 300)]);
+            // Ya se mandó a Culqi: pudo cobrarse. No se libera nada ni se invita a reintentar; el cron lo concilia.
+            if ($submitted) {
+                return response()->json([
+                    'success' => false, 'code' => 'payment_verifying', 'reference' => $attemptId,
+                    'message' => __('payment_links.verifying'),
+                ], 202);
+            }
+
             $this->reopenAfterRejection($link, $attemptId);
 
             return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 500);
@@ -687,6 +697,7 @@ class PaymentLinkController extends Controller
 
         $attemptId = $validated['attempt_id'];
         $resumed = false;
+        $submitted = false;
 
         try {
             $link->refresh();
@@ -743,6 +754,8 @@ class PaymentLinkController extends Controller
 
             [$kind, $description] = $this->linkChargeKind($link, $booking);
 
+            $submitted = true;
+
             return $this->submitLinkCharge($request, $link, $code, $attemptId, $buyer, [
                 'amount_cents' => $amountCents,
                 'kind' => $kind,
@@ -756,6 +769,14 @@ class PaymentLinkController extends Controller
 
         } catch (\Throwable $e) {
             Log::error('payment_link.culqi_charge_3ds.error', ['code' => $this->maskCode($code), 'attempt_id' => $attemptId, 'message' => CulqiThreeDS::scrub($e->getMessage(), 300)]);
+            // Ya se mandó a Culqi: pudo cobrarse. No se libera nada ni se invita a reintentar; el cron lo concilia.
+            if ($submitted) {
+                return response()->json([
+                    'success' => false, 'code' => 'payment_verifying', 'reference' => $attemptId,
+                    'message' => __('payment_links.verifying'),
+                ], 202);
+            }
+
             if ($resumed) {
                 $this->reopenAfterRejection($link, $attemptId);
             }

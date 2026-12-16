@@ -504,6 +504,43 @@ class CulqiThreeDsTest extends TestCase
         $this->assertMatchesRegularExpression('/frame-src[^;]*cardinalcommerce[^;]*cardinaltrusted/', $csp);
         $this->assertMatchesRegularExpression('/form-action[^;]*cardinalcommerce/', $csp);
         $this->assertMatchesRegularExpression('/script-src[^;]*h\.online-metrix\.net/', $csp);
+        // Segundo perfilado antifraude que carga 3ds.culqi.com (tags.js).
+        $this->assertMatchesRegularExpression('/script-src[^;]*m\.vnforapps\.com/', $csp);
         $this->assertDoesNotMatchRegularExpression('/form-action[^;]*\*[^.]/', $csp);
+    }
+
+    // ── Cobrado en Culqi, pero falla lo que viene después ───────
+
+    public function test_link_charged_but_db_fails_afterwards_is_never_reopened_for_payment(): void
+    {
+        Mail::fake();
+        $link = $this->link();
+        Http::fake(['api.culqi.com/v2/charges' => Http::response($this->approved('chr_db_down'), 201)]);
+        \Illuminate\Support\Facades\DB::connection()->beforeExecuting(function ($sql) {
+            if (str_starts_with($sql, 'update "payment_links"') && str_contains($sql, 'culqi_charge_id')) {
+                throw new \RuntimeException('Too many connections');
+            }
+        });
+
+        $this->linkFirst($link)->assertStatus(202)->assertJson(['code' => 'payment_verifying']);
+        $this->assertSame(PaymentLink::VERIFYING, $link->fresh()->status);
+
+        $this->linkFirst($link);
+        $this->assertCount(1, $this->chargeRequests(), 'no se puede cobrar dos veces');
+    }
+
+    public function test_cart_charged_but_booking_and_alert_fail_keeps_the_lock(): void
+    {
+        Mail::fake();
+        $this->addTour();
+        Http::fake(['api.culqi.com/v2/charges' => Http::response($this->approved('chr_cart_down'), 201)]);
+        Booking::creating(fn () => throw new \RuntimeException('Too many connections'));
+        $this->partialMock(\App\Services\GatewayChargeService::class)
+            ->shouldReceive('alertCheckoutChargeWithoutBooking')->andThrow(new \RuntimeException('Too many connections'));
+
+        $this->cartFirst()->assertStatus(202)->assertJson(['code' => 'payment_verifying']);
+        $this->cartFirst(['culqi_token' => 'tkn_test_otro'])->assertStatus(409);
+
+        $this->assertCount(1, $this->chargeRequests(), 'no se puede cobrar dos veces');
     }
 }

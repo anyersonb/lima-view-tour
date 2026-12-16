@@ -847,6 +847,7 @@ class CheckoutController extends Controller
         }
 
         $attemptId = PaymentAttempt::newId();
+        $submitted = false;
 
         try {
             if ($lock = $this->paymentLock->current()) {
@@ -943,6 +944,8 @@ class CheckoutController extends Controller
             $this->paymentLock->storeUncertain($attemptId, $plan, $customer);
             $request->session()->save();
 
+            $submitted = true;
+
             return $this->submitCulqiCharge($request, $locale, $attemptId, [
                 'items' => $items,
                 'customer' => $customer,
@@ -954,8 +957,15 @@ class CheckoutController extends Controller
             ]);
 
         } catch (\Throwable $e) {
-            // Antes de mandar nada a Culqi (el cargo y sus fallos los atiende submitCulqiCharge).
             Log::error('checkout.culqi_charge.error', ['message' => CulqiThreeDS::scrub($e->getMessage(), 300), 'attempt_id' => $attemptId]);
+            // Ya se mandó a Culqi: pudo cobrarse. No se libera nada ni se invita a reintentar; el cron lo concilia.
+            if ($submitted) {
+                return response()->json([
+                    'success' => false, 'code' => 'payment_verifying', 'reference' => $attemptId,
+                    'message' => __('checkout_culqi.verifying', ['reference' => $attemptId]),
+                ], 202);
+            }
+
             $this->closeRejectedAttempt($attemptId);
 
             return response()->json(['success' => false, 'message' => __('checkout_culqi.charge_failed')], 500);
@@ -990,6 +1000,7 @@ class CheckoutController extends Controller
 
         $attemptId = $validated['attempt_id'];
         $resumed = false;
+        $submitted = false;
 
         try {
             if ($lock = $this->paymentLock->current()) {
@@ -1048,6 +1059,8 @@ class CheckoutController extends Controller
             $this->paymentLock->storeUncertain($attemptId, $plan, $customer);
             $request->session()->save();
 
+            $submitted = true;
+
             return $this->submitCulqiCharge($request, $locale, $attemptId, [
                 'items' => $items,
                 'customer' => $customer,
@@ -1060,6 +1073,14 @@ class CheckoutController extends Controller
 
         } catch (\Throwable $e) {
             Log::error('checkout.culqi_charge_3ds.error', ['message' => CulqiThreeDS::scrub($e->getMessage(), 300), 'attempt_id' => $attemptId]);
+            // Ya se mandó a Culqi: pudo cobrarse. No se libera nada ni se invita a reintentar; el cron lo concilia.
+            if ($submitted) {
+                return response()->json([
+                    'success' => false, 'code' => 'payment_verifying', 'reference' => $attemptId,
+                    'message' => __('checkout_culqi.verifying', ['reference' => $attemptId]),
+                ], 202);
+            }
+
             if ($resumed) {
                 $this->closeRejectedAttempt($attemptId);
             }
