@@ -35,6 +35,9 @@ return [
         'public_key'     => env('CULQI_PUBLIC_KEY'),
         'secret_key'     => env('CULQI_SECRET_KEY'),
         'webhook_secret' => env('CULQI_WEBHOOK_SECRET'),
+        // Usuario y contraseña puestos en CulqiPanel > Eventos > Webhooks > "Activar autenticación".
+        'webhook_user' => env('CULQI_WEBHOOK_USER'),
+        'webhook_password' => env('CULQI_WEBHOOK_PASSWORD'),
         'api_url'        => env('CULQI_API_URL', 'https://api.culqi.com/v2'),
         'env'            => env('CULQI_ENV', 'sandbox'),
         // Interruptor explícito: el bloque de tarjeta solo aparece con CULQI_ENABLED=true.
