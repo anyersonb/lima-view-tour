@@ -35,6 +35,7 @@ class Booking extends Model
         'balance_paid_at' => 'datetime',
         'paid_at' => 'datetime',
         'balance_reminder_sent_at' => 'datetime',
+        'price_increase_at' => 'datetime',
         // Seguimiento de la compra (27-nov-2026)
         'operator_confirmed_at' => 'datetime',
         'logistics_confirmed_at' => 'datetime',
@@ -162,6 +163,19 @@ class Booking extends Model
         return $has ??= \Illuminate\Support\Facades\Schema::hasColumn('bookings', 'paid_at');
     }
 
+    /** Seguro mientras la migración de bookings.price_increase_at no haya corrido. */
+    public static function hasPriceIncreaseColumn(): bool
+    {
+        static $has = null;
+
+        // Solo `true` es estable: un `false` se reevalúa (tests / migración en caliente).
+        if ($has !== true) {
+            $has = \Illuminate\Support\Facades\Schema::hasColumn('bookings', 'price_increase_at');
+        }
+
+        return $has;
+    }
+
     /** Momento del primer pago: paid_at, o created_at si aún no existe la columna / el dato. */
     public function firstPaymentAt(): ?Carbon
     {
@@ -192,6 +206,19 @@ class Booking extends Model
     public function hasPendingBalance(): bool
     {
         return $this->payment_status === 'partial'
+            && (float) $this->balance_due > 0
+            && $this->status !== 'cancelled';
+    }
+
+    /**
+     * Reserva que YA estaba pagada y cuyo total subió: queda 'partial' y lo que debe (balance_due) es solo
+     * la diferencia, no el resto de un adelanto del 50 %. Distinto de hasPendingBalance() a propósito:
+     * ese cubre los dos casos; este los separa para los correos, el recordatorio automático y el panel.
+     */
+    public function isPriceIncreaseDue(): bool
+    {
+        return $this->payment_status === 'partial'
+            && ($this->getAttributes()['price_increase_at'] ?? null) !== null
             && (float) $this->balance_due > 0
             && $this->status !== 'cancelled';
     }
@@ -265,6 +292,11 @@ class Booking extends Model
 
         if ($departure === null) {
             return null;
+        }
+
+        // La diferencia por una subida de precio la cobra el operador cuando quiere: hasta la hora de salida.
+        if ($this->isPriceIncreaseDue()) {
+            return $departure->copy();
         }
 
         $plan = $this->getAttributes()['payment_plan'] ?? null;

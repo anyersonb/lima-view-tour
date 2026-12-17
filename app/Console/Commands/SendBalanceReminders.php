@@ -22,6 +22,8 @@ use Throwable;
  * de 48 h) NO se envía nada y se deja un aviso en el log para que el equipo
  * cobre el saldo a mano.
  *
+ * Las reservas cuyo saldo es una diferencia por subida de precio (price_increase_at) quedan fuera.
+ *
  * Además marca como 'expired' los links de saldo vencidos (el panel no miente).
  */
 class SendBalanceReminders extends Command
@@ -52,6 +54,9 @@ class SendBalanceReminders extends Command
         $bookings = Booking::query()
             ->with('tour')
             ->withPendingBalance()
+            // La diferencia por una subida de precio de una reserva ya pagada NO se manda sola: el operador
+            // decide cuándo enviarla (botón "Link de pago"). Además el correo de saldo habla de un adelanto.
+            ->when(Booking::hasPriceIncreaseColumn(), fn ($q) => $q->whereNull('price_increase_at'))
             ->whereNull('balance_reminder_sent_at')
             ->whereNotNull('customer_email')
             ->whereDate('travel_date', '>=', $today)

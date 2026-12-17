@@ -82,7 +82,7 @@
             $tl = $it['timeline'];
             $tour = $b->tour;
             $pax = (int) $b->adults + (int) $b->children;
-            $payKey = match ($b->payment_status) { 'paid' => 'paid', 'partial' => 'partial', 'pending' => 'pending', default => 'other' };
+            $payKey = match ($b->payment_status) { 'paid' => 'paid', 'partial' => ($b->isPriceIncreaseDue() ? 'increase' : 'partial'), 'pending' => 'pending', default => 'other' };
             $imgSrc = $tour?->cover_url ?: asset('assets/banners/banner-hero.jpg');
         @endphp
         <article class="cf-panel tk-booking" id="reserva-{{ $b->reference }}" aria-labelledby="tk-t-{{ $loop->index }}">
@@ -165,11 +165,11 @@
                 <div><dt>{{ __('tracking.total') }} ({{ $pax }})</dt><dd><strong>{{ $usd($b->total_price) }}</strong></dd></div>
                 <div><dt>{{ __('tracking.paid') }}</dt><dd>{{ $usd($b->amount_paid ?? 0) }} <span class="tk-chip">{{ __('tracking.payment_status_' . $payKey) }}</span></dd></div>
                 @if ((float) $b->balance_due > 0)
-                    <div><dt>{{ $b->payment_status === 'pending' ? __('tracking.pending_amount') : __('tracking.balance') }}</dt><dd>{{ $usd($b->balance_due) }}</dd></div>
+                    <div><dt>{{ $b->payment_status === 'pending' ? __('tracking.pending_amount') : ($b->isPriceIncreaseDue() ? __('tracking.increase_due') : __('tracking.balance')) }}</dt><dd>{{ $usd($b->balance_due) }}</dd></div>
                 @endif
             </dl>
             @if ($it['payLink'])
-                <a class="tk-btn" data-pay-now href="{{ $it['payLink']->url }}?lang={{ $locale }}">{{ $b->payment_status === 'pending' ? __('tracking.pay_now') : __('tracking.pay_balance') }} · {{ $usd($it['payLink']->amount) }}</a>
+                <a class="tk-btn" data-pay-now href="{{ $it['payLink']->url }}?lang={{ $locale }}">{{ $b->payment_status === 'pending' ? __('tracking.pay_now') : ($b->isPriceIncreaseDue() ? __('tracking.pay_difference') : __('tracking.pay_balance')) }} · {{ $usd($it['payLink']->amount) }}</a>
             @endif
 
             {{-- Recojo editable por el turista --}}

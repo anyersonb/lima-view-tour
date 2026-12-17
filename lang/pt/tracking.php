@@ -65,6 +65,9 @@ return [
     'pending_amount' => 'A pagar',
     'payment_status_paid' => 'Pago',
     'payment_status_partial' => 'Sinal pago',
+    'payment_status_increase' => 'Pago · falta uma diferença',
+    'increase_due' => 'Diferença a pagar',
+    'pay_difference' => 'Pagar diferença',
     'payment_status_pending' => 'Pagamento pendente',
     'payment_status_other' => 'Pagamento não concluído',
 

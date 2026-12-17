@@ -369,6 +369,14 @@ class BookingResource extends Resource
                             ->helperText('Opcional. Si lo dejas vacío no pasa nada: cada reserva sin pagar ya tiene su link de pago automático (botón "Link de pago" en la lista). Si pegas uno aquí, el recordatorio de pago usa este.')
                             ->visible(fn (Forms\Get $get) => $get('payment_method') === 'payment_link')
                             ->columnSpanFull(),
+                        Forms\Components\Placeholder::make('increase_notice')
+                            ->label('Falta cobrar una diferencia')
+                            ->visibleOn('edit')
+                            ->visible(fn (?Booking $record): bool => $record !== null && $record->isPriceIncreaseDue())
+                            ->content(fn (?Booking $record): string => 'Esta reserva ya estaba pagada y su total subió. Falta cobrar US$'
+                                .number_format((float) ($record?->balance_due ?? 0), 2)
+                                .' (solo la diferencia; lo ya pagado no cambia). Para cobrarla usa el botón "Link de pago" de la lista de reservas: no se envía nada solo.')
+                            ->columnSpanFull(),
                         ...(\App\Services\BookingCreationService::hasPlanColumns() ? [
                             Forms\Components\TextInput::make('amount_paid')
                                 ->label('Pagado hasta hoy (US$)')
@@ -539,7 +547,9 @@ class BookingResource extends Resource
                                 return 'Saldo: '.$record->balance_paid_at->copy()->timezone(\App\Support\BookingCalendar::timezone())->format('d/m H:i');
                             }
 
-                            return $record->payment_status === 'partial' ? 'Saldo pendiente' : null;
+                            return $record->payment_status === 'partial'
+                                ? ($record->isPriceIncreaseDue() ? 'Diferencia por cobrar' : 'Saldo pendiente')
+                                : null;
                         })
                         // Las sin pago van siempre juntas al final; dentro de cada grupo, lo más reciente primero a igualdad.
                         ->sortable(query: fn (Builder $query, string $direction): Builder => $query
@@ -550,9 +560,10 @@ class BookingResource extends Resource
                 Tables\Columns\TextColumn::make('payment_status')
                     ->label('Estado de pago')
                     ->badge()
-                    ->formatStateUsing(fn (string $state) => match ($state) {
-                        'partial' => 'Adelanto pagado',
-                        'failed' => 'Fallido',
+                    ->formatStateUsing(fn (string $state, Booking $record) => match (true) {
+                        $state === 'partial' && $record->isPriceIncreaseDue() => 'Pagada · falta una diferencia',
+                        $state === 'partial' => 'Adelanto pagado',
+                        $state === 'failed' => 'Fallido',
                         default => self::paymentStatusOptions()[$state] ?? $state,
                     })
                     ->color(fn (string $state) => match ($state) {
@@ -997,7 +1008,7 @@ class BookingResource extends Resource
                     ->modalHeading('Link de pago de la reserva')
                     ->modalDescription(fn (Booking $record): string => ($record->payment_status === 'pending'
                             ? 'Importe a cobrar: US$'.number_format($record->payableCents() / 100, 2).'. '
-                            : 'Saldo pendiente: US$'.number_format($record->payableCents() / 100, 2).'. ')
+                            : ($record->isPriceIncreaseDue() ? 'Diferencia por cobrar (el total subió después de pagar): US$' : 'Saldo pendiente: US$').number_format($record->payableCents() / 100, 2).'. ')
                         .'El cliente paga con tarjeta y la reserva se marca como pagada sola. El link vence '
                         .(($deadline = $record->paymentLinkDeadline())
                             ? 'el '.$deadline->format('d/m/Y H:i').' (hora de Lima)'

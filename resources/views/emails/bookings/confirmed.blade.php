@@ -18,7 +18,9 @@
     });
     // Adelanto cobrado (partial) tambien es reserva CONFIRMADA: solo falta el saldo.
     $payingNow  = in_array($first?->payment_status, ['paid', 'partial'], true);
-    $isDeposit  = ($first?->payment_status === 'partial');
+    // 'partial' también lo usa una reserva YA PAGADA cuyo total subió: ahí NO hay adelanto del 50 %, hay una diferencia.
+    $isIncrease = (bool) $first?->isPriceIncreaseDue();
+    $isDeposit  = ($first?->payment_status === 'partial') && ! $isIncrease;
     $amountPaid = (float) $bookings->sum('amount_paid');
     $balanceDue = (float) $bookings->sum('balance_due');
     $balanceBy  = $first?->balance_due_at
@@ -86,12 +88,30 @@
                 </td>
                 <td align="right" style="padding:15px 18px;">
                     <span style="display:inline-block;background:{{ $payingNow ? '#e9922a' : '#557' }};background-color:#e9922a;color:#fff;border-radius:999px;padding:8px 13px;font-weight:bold;font-size:12px;white-space:nowrap;">
-                        {{ $isDeposit ? $L('Adelanto 50%', '50% deposit', 'Sinal 50%') : ($payingNow ? $L('Pagado', 'Paid', 'Pago') : $L('Pendiente', 'Pending', 'Pendente')) }} · {{ $cur }}{{ number_format($isDeposit ? $amountPaid : $grandTotal, 2) }}
+                        {{ $isDeposit ? $L('Adelanto 50%', '50% deposit', 'Sinal 50%') : ($payingNow ? $L('Pagado', 'Paid', 'Pago') : $L('Pendiente', 'Pending', 'Pendente')) }} · {{ $cur }}{{ number_format(($isDeposit || $isIncrease) ? $amountPaid : $grandTotal, 2) }}
                     </span>
                 </td>
             </tr>
         </table>
     </td></tr>
+
+    {{-- Reserva ya pagada cuyo total subió: lo pagado y la diferencia (sin regla de cancelación del adelanto) --}}
+    @if ($isIncrease && $balanceDue > 0)
+    <tr><td style="padding:14px 28px 0;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff7ea;border:1px solid #f1dfbf;border-left:4px solid #e9922a;border-radius:12px;font-size:14px;color:#5a3d12;">
+            <tr><td style="padding:14px 16px 4px;"><b>{{ $L('Ya pagado', 'Already paid', 'Já pago') }}:</b> {{ $cur }}{{ number_format($amountPaid, 2) }}</td></tr>
+            <tr><td style="padding:0 16px 4px;"><b>{{ $L('Diferencia por pagar', 'Difference to pay', 'Diferença a pagar') }}:</b> {{ $cur }}{{ number_format($balanceDue, 2) }}</td></tr>
+            <tr><td style="padding:6px 16px 14px;line-height:1.55;">
+                {{ $L('Se modificó el precio de tu reserva. Lo que ya pagaste no cambia; solo falta la diferencia.', 'The price of your booking was modified. What you already paid does not change; only the difference is left.', 'O preço da sua reserva foi alterado. O que você já pagou não muda; falta apenas a diferença.') }}
+                @if ($hasPayLink)
+                    {{ $L('Puedes pagarla con el botón "Pagar saldo" de este correo.', 'You can pay it with the "Pay balance" button in this email.', 'Você pode pagá-la com o botão "Pagar saldo" deste e-mail.') }}
+                @else
+                    {{ $L('Te enviaremos un enlace de pago seguro por correo.', 'We will email you a secure payment link.', 'Enviaremos um link de pagamento seguro por e-mail.') }}
+                @endif
+            </td></tr>
+        </table>
+    </td></tr>
+    @endif
 
     {{-- Adelanto: lo pagado, el saldo y como pagarlo --}}
     @if ($isDeposit && $balanceDue > 0)

@@ -99,7 +99,7 @@ class BalancePaymentService
 
             if ($deadline !== null && $deadline->lte(now())) {
                 throw new BalanceLinkException(
-                    $fresh->payment_status === 'partial' || $deadline->ne($fresh->departureAt())
+                    $deadline->ne($fresh->departureAt())
                         ? 'El tour sale en menos de '.PaymentPlan::BALANCE_LINK_EXPIRES_HOURS_BEFORE.' horas: el link de pago ya no puede generarse. Cobra directamente y márcalo como pagado.'
                         : 'El tour ya salió: el link de pago ya no puede generarse.'
                 );
@@ -194,8 +194,13 @@ class BalancePaymentService
                 throw new BalanceLinkException('La reserva ya no existe.');
             }
 
-            // Ya registrado (mismo cobro, doble clic, webhook tras el flujo síncrono).
-            if ($fresh->balance_paid_at !== null || ($fresh->payment_status === 'paid' && (float) $fresh->balance_due <= 0)) {
+            // Ya registrado (mismo cobro, doble clic, webhook tras el flujo síncrono). Una reserva 'partial' con
+            // balance_paid_at es una reserva que ya pagó su saldo y luego subió de precio (ver
+            // Booking::isPriceIncreaseDue()): su nueva diferencia SÍ se puede cobrar.
+            if (($fresh->balance_paid_at !== null && $fresh->payment_status !== 'partial')
+                || ($fresh->payment_status === 'paid' && (float) $fresh->balance_due <= 0)
+                // El mismo cobro repetido nunca se aplica dos veces (p. ej. el aviso del primer saldo cuando ya hay una diferencia nueva).
+                || ($reference !== '' && $this->hasRecorded($fresh, $reference))) {
                 Log::info('booking.balance.settle_idempotent', ['booking' => $fresh->reference, 'reference' => $reference]);
                 $this->closeBalanceLinks($fresh, $link);
 
@@ -226,10 +231,15 @@ class BalancePaymentService
                 'balance_due' => PaymentPlan::fromCents($remaining),
                 'payment_status' => $settled ? 'paid' : 'partial',
                 'status' => $fresh->status === 'cancelled' ? 'cancelled' : 'confirmed',
-                'balance_paid_at' => $settled && ! $wasPending ? now() : null,
+                'balance_paid_at' => $settled && ! $wasPending ? now() : $fresh->balance_paid_at,
                 'balance_payment_method' => $method,
                 'balance_payment_reference' => $reference,
             ];
+
+            // La diferencia por una subida de precio ya se cobró entera: se quita la marca.
+            if ($settled && Booking::hasPriceIncreaseColumn()) {
+                $attrs['price_increase_at'] = null;
+            }
 
             if ($wasPending) {
                 // Queda como un pago normal de la compra: método y referencia reales

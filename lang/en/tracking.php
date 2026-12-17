@@ -65,6 +65,9 @@ return [
     'pending_amount' => 'Amount due',
     'payment_status_paid' => 'Paid',
     'payment_status_partial' => 'Deposit paid',
+    'payment_status_increase' => 'Paid · difference pending',
+    'increase_due' => 'Difference to pay',
+    'pay_difference' => 'Pay difference',
     'payment_status_pending' => 'Payment pending',
     'payment_status_other' => 'Payment not completed',
 

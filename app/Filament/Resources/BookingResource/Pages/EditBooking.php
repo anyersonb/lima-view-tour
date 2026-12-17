@@ -4,6 +4,8 @@ namespace App\Filament\Resources\BookingResource\Pages;
 
 use App\Filament\Resources\BookingResource;
 use App\Models\Booking;
+use App\Models\PaymentAttempt;
+use App\Models\PaymentLink;
 use App\Services\BookingCreationService;
 use App\Support\PaymentPlan;
 use Filament\Actions;
@@ -50,7 +52,11 @@ class EditBooking extends EditRecord
     {
         $current = $this->guardAgainstNewerPayment();
 
-        return BookingResource::applyManualPaidAmounts($this->syncPendingBalance($data, $current), $this->record);
+        // Primero lo que el operador marcó a mano en el formulario ("Pagado"); después los cambios de total
+        // de una reserva ya cobrada, que dejan sus propios montos y no deben pisarse.
+        $data = BookingResource::applyManualPaidAmounts($this->syncPendingBalance($data, $current), $this->record);
+
+        return $this->syncPaidTotal($data, $current);
     }
 
     /**
@@ -128,6 +134,157 @@ class EditBooking extends EditRecord
             ->send();
 
         return $data;
+    }
+
+    /**
+     * Cambio de total en una reserva que YA cobró dinero (pagada o con adelanto):
+     *
+     *  - El total SUBE: queda registrada la diferencia por cobrar (payment_status = 'partial', balance_due =
+     *    diferencia, price_increase_at = ahora). No se envía nada: el operador pulsa "Link de pago".
+     *  - El total BAJA: no se devuelve nada solo ni se toca amount_paid; se avisa cuánto le corresponde al
+     *    cliente. Si ya había una diferencia sin cobrar, esa diferencia baja (o se cierra) primero.
+     *
+     * Un adelanto del 50 % con saldo abierto NO se toca (solo se avisa): su saldo es un acuerdo con el cliente.
+     * Solo si el operador no cambió a mano el estado del pago en este mismo guardado. El saldo se mueve por la
+     * DIFERENCIA de total (nuevo - anterior): así sirve igual con cupón, con adelanto del 50 % y con importes
+     * antiguos sin amount_paid.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function syncPaidTotal(array $data, Booking $current): array
+    {
+        if (! BookingCreationService::hasPlanColumns() || ! isset($data['total_price'])) {
+            return $data;
+        }
+
+        // La marca de "diferencia por una subida de precio" no sobrevive a un cambio manual del estado del pago.
+        if (Booking::hasPriceIncreaseColumn() && ($current->getAttributes()['price_increase_at'] ?? null) !== null
+            && ($data['payment_status'] ?? $current->payment_status) !== 'partial') {
+            $data['price_increase_at'] = null;
+        }
+
+        $wasPaidMoney = in_array($current->payment_status, ['paid', 'partial'], true);
+        $stateUntouched = ($data['payment_status'] ?? $current->payment_status) === $current->payment_status;
+        $open = $current->status !== 'cancelled' && ($data['status'] ?? $current->status) !== 'cancelled';
+
+        if (! $wasPaidMoney || ! $stateUntouched || ! $open) {
+            return $data;
+        }
+
+        $delta = PaymentPlan::toCents($data['total_price']) - PaymentPlan::toCents($current->total_price);
+
+        if ($delta === 0) {
+            return $data;
+        }
+
+        $usd = fn (int $cents): string => 'US$'.number_format(PaymentPlan::fromCents(abs($cents)), 2);
+        $balance = PaymentPlan::toCents($current->balance_due);
+
+        // Adelanto del 50 % con saldo abierto: el saldo es lo acordado con el cliente al cobrar el adelanto y
+        // NO se mueve solo (decisión anterior, ver syncPendingBalance). Solo se avisa, para que no pase en silencio.
+        if ($current->payment_status === 'partial' && $balance > 0 && ($current->getAttributes()['price_increase_at'] ?? null) === null) {
+            Notification::make()->warning()->persistent()
+                ->title('Cambiaste el total, pero el saldo pendiente sigue igual')
+                ->body('Esta reserva pagó un adelanto y su saldo es '.$usd($balance).' (lo acordado con el cliente). No lo cambiamos solos. Si el cliente debe pagar una cantidad distinta, cóbrala aparte o consúltalo con el equipo.')
+                ->send();
+
+            return $data;
+        }
+
+        $this->guardAgainstChargeInFlight($current);
+
+        if ($current->payment_status === 'paid' || $balance <= 0) {
+            if ($delta > 0) {
+                if (! Booking::hasPriceIncreaseColumn()) {
+                    Notification::make()->warning()->persistent()
+                        ->title('El total subió, pero no pudimos registrar la diferencia')
+                        ->body('Falta aplicar una actualización de la base de datos. Avisa al equipo técnico. Mientras tanto, la reserva sigue como Pagada: cobra la diferencia de '.$usd($delta).' a mano.')
+                        ->send();
+
+                    return $data;
+                }
+
+                $data['payment_status'] = 'partial';
+                $data['balance_due'] = number_format(PaymentPlan::fromCents($delta), 2, '.', '');
+                $data['price_increase_at'] = now();
+
+                Notification::make()->warning()->persistent()
+                    ->title('Falta cobrar '.$usd($delta).' de esta reserva')
+                    ->body('La reserva ya estaba pagada y el total subió. Quedó registrada la diferencia por cobrar. No le enviamos nada al cliente: cuando quieras cobrársela, usa "Link de pago" en la lista de reservas.')
+                    ->send();
+
+                return $data;
+            }
+
+            Notification::make()->warning()->persistent()
+                ->title('El total bajó '.$usd($delta).': ese dinero le corresponde al cliente')
+                ->body('La reserva ya estaba pagada. No devolvemos nada automáticamente ni cambiamos lo cobrado: si corresponde devolverle '.$usd($delta).', hazlo tú desde Culqi, PayPal o en efectivo.')
+                ->send();
+
+            return $data;
+        }
+
+        // Con una diferencia anterior sin cobrar: el saldo se mueve lo mismo que el total.
+        $newBalance = $balance + $delta;
+
+        if ($newBalance > 0) {
+            $data['balance_due'] = number_format(PaymentPlan::fromCents($newBalance), 2, '.', '');
+
+            Notification::make()->info()
+                ->title('Ahora falta cobrar '.$usd($newBalance))
+                ->body('Cambiaste el total, así que actualizamos el saldo. Si ya le enviaste un link de pago, envíale uno nuevo: el anterior dejó de funcionar.')
+                ->send();
+
+            return $data;
+        }
+
+        // El nuevo total ya está cubierto con lo cobrado: la reserva queda pagada, sin inventar un cobro.
+        $data['payment_status'] = 'paid';
+        $data['balance_due'] = '0.00';
+        if (Booking::hasPriceIncreaseColumn()) {
+            $data['price_increase_at'] = null;
+        }
+
+        if ($newBalance < 0) {
+            Notification::make()->warning()->persistent()
+                ->title('Al cliente le corresponden '.$usd($newBalance).' a favor')
+                ->body('El total bajó por debajo de lo que ya pagó. No devolvemos nada automáticamente ni cambiamos lo cobrado: si corresponde, devuélvele esa diferencia tú.')
+                ->send();
+        } else {
+            Notification::make()->info()
+                ->title('La reserva quedó pagada')
+                ->body('El nuevo total es justo lo que el cliente ya pagó; no falta cobrar nada.')
+                ->send();
+        }
+
+        return $data;
+    }
+
+    /**
+     * No se cambia el total mientras el cliente está pagando o hay un cobro sin resolver: el cobro en curso
+     * llevaría el importe viejo. Se explica qué hacer; no se guarda nada.
+     */
+    private function guardAgainstChargeInFlight(Booking $current): void
+    {
+        $verifying = PaymentLink::verifyingForBooking($current->id);
+        $attempt = PaymentAttempt::available() && PaymentAttempt::query()
+            ->where('booking_id', $current->id)
+            ->whereIn('status', [...PaymentAttempt::OPEN, PaymentAttempt::AWAITING_3DS])
+            ->exists();
+
+        if (! $verifying && ! $attempt) {
+            return;
+        }
+
+        Notification::make()->warning()->persistent()
+            ->title('No se guardó: hay un cobro en curso de esta reserva')
+            ->body($verifying
+                ? 'El cliente intentó pagar y todavía no sabemos si se cobró. Resuélvelo en Links de pago > "Verificando cobro" y luego vuelve a cambiar el total.'
+                : 'El cliente está pagando en este momento. Espera unos minutos, recarga la página (F5) y vuelve a cambiar el total.')
+            ->send();
+
+        throw new Halt;
     }
 
     /**

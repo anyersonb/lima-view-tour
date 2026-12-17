@@ -1,7 +1,7 @@
 @php
     $first      = $bookings->first();
     $anyPickup  = $bookings->contains(fn ($b) => $b->tour?->pickup_included ?? true);
-    $isDeposit  = ($first?->payment_status === 'partial');
+    $isDeposit  = ($first?->payment_status === 'partial') && ! $first->isPriceIncreaseDue();
     $amountPaid = (float) $bookings->sum('amount_paid');
     $balanceDue = (float) $bookings->sum('balance_due');
     $payingNow  = ($paymentTiming === 'now') || in_array($first?->payment_status, ['paid', 'partial'], true);

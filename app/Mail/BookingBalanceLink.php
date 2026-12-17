@@ -38,6 +38,15 @@ class BookingBalanceLink extends Mailable
             });
         }
 
+        // Reserva ya pagada cuyo total subió: se cobra la diferencia, no el saldo de un adelanto.
+        if ($this->booking->isPriceIncreaseDue()) {
+            return new Envelope(subject: match ($locale) {
+                'en' => ($this->isReminder ? 'Reminder: pay the difference on your booking ' : 'Pay the difference on your booking ').$this->booking->reference.' (Lima View Tours)',
+                'pt' => ($this->isReminder ? 'Lembrete: pague a diferença da sua reserva ' : 'Pague a diferença da sua reserva ').$this->booking->reference.' (Lima View Tours)',
+                default => ($this->isReminder ? 'Recordatorio: paga la diferencia de tu reserva ' : 'Paga la diferencia de tu reserva ').$this->booking->reference.' (Lima View Tours)',
+            });
+        }
+
         $subject = match ($locale) {
             'en' => $this->isReminder
                 ? 'Reminder: pay the balance of your booking '.$this->booking->reference.' (Lima View Tours)'
