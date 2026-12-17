@@ -35,6 +35,10 @@
 
     H.authenticate = function (o) {
         return lib(o.publicKey).then(function (l) {
+            // El aviso de error de Culqi3DS sobrevive a reset(). Si quedó abierto de un intento anterior, al aceptarlo
+            // cancelaría ESTE intento y dejaría la ventana del banco sin efecto: se cierra antes de empezar.
+            var stale = document.querySelector('#culqi-3ds dialog button');
+            if (stale) stale.click();
             return new Promise(function (resolve, reject) {
                 var done = false, timer;
                 function finish(fn, v) {

@@ -239,7 +239,7 @@
 <script src="https://checkout.culqi.com/js/v4"></script>
 {{-- Culqi3DS (https://docs.culqi.com/es/documentacion/culqi-3ds/v1/configuracion): autenticación 3DS + device id --}}
 <script src="https://3ds.culqi.com" defer></script>
-<script src="{{ asset('js/culqi-3ds.js') }}?v=20261216a" defer></script>
+<script src="{{ asset('js/culqi-3ds.js') }}?v=20261217a" defer></script>
 @endif
 @if ($paypalOffered)
 <script
