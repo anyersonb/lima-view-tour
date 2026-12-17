@@ -19,6 +19,7 @@ return [
     'js_uncertain' => 'A conexão caiu e não sabemos se o seu pagamento foi concluído. Não pague novamente ainda: recarregue esta página para ver o status ou fale conosco pelo WhatsApp.',
     'script_failed' => 'Não foi possível carregar o formulário do cartão. Verifique sua conexão e recarregue a página.',
     'token_error' => 'Não foi possível validar seu cartão. Confira os dados e tente novamente.',
+    'session_expired' => 'A página ficou aberta por muito tempo e expirou. Nada foi cobrado. Recarregue-a e tente o pagamento novamente.',
     'three_ds_required' => 'Seu banco precisa confirmar que é você. Siga as etapas da janela de verificação.',
     'three_ds_starting' => 'Verificando com seu banco…',
     'three_ds_failed' => 'Não foi possível concluir a verificação com seu banco e você não foi cobrado. Tente novamente, use outro cartão ou fale conosco pelo WhatsApp.',

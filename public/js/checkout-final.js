@@ -381,6 +381,8 @@
             if (first && itemByRow(first.row_id)) editRow(first.row_id);
             return;
         }
+        // 419: la sesión venció antes de llegar al cobro.
+        if (res.status === 419) { setStatus(T.sessionExpired, true); return; }
         setStatus(data.message || data.error || T.paymentFailed, true);
     }
 

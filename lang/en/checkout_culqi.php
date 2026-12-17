@@ -19,6 +19,7 @@ return [
     'js_uncertain' => 'The connection was lost and we do not know if your payment went through. Please do not pay again yet: reload this page to see the status or message us on WhatsApp.',
     'script_failed' => 'The card form could not be loaded. Check your connection and reload the page.',
     'token_error' => 'We could not validate your card. Check the details and try again.',
+    'session_expired' => 'This page was open for too long and expired. You have not been charged. Reload it and try the payment again.',
     'three_ds_required' => 'Your bank needs to verify it is you. Follow the steps in the verification window.',
     'three_ds_starting' => 'Verifying with your bank…',
     'three_ds_failed' => 'We could not complete the verification with your bank and you have not been charged. Try again, use another card or message us on WhatsApp.',

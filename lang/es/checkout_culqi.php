@@ -19,6 +19,7 @@ return [
     'js_uncertain' => 'Se cortó la conexión y no sabemos si tu pago se completó. No vuelvas a pagar todavía: recarga esta página para ver el estado o escríbenos por WhatsApp.',
     'script_failed' => 'No se pudo cargar el formulario de tarjeta. Revisa tu conexión y recarga la página.',
     'token_error' => 'No pudimos validar tu tarjeta. Revisa los datos e inténtalo de nuevo.',
+    'session_expired' => 'La página estuvo abierta mucho tiempo y venció. No se te ha cobrado. Recárgala y vuelve a intentar el pago.',
     'three_ds_required' => 'Tu banco necesita verificar que eres tú. Sigue los pasos que te muestra la ventana de verificación.',
     'three_ds_starting' => 'Verificando con tu banco…',
     'three_ds_failed' => 'No pudimos completar la verificación con tu banco y no se te ha cobrado. Inténtalo de nuevo, usa otra tarjeta o escríbenos por WhatsApp.',

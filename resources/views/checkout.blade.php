@@ -487,6 +487,7 @@
             'culqiScriptFail' => __('checkout_culqi.script_failed'),
             'culqiTokenError' => __('checkout_culqi.token_error'),
             'culqiUncertain' => __('checkout_culqi.js_uncertain'),
+            'sessionExpired' => __('checkout_culqi.session_expired'),
             'threeDsStarting' => __('checkout_culqi.three_ds_starting'),
             'threeDsFailed' => __('checkout_culqi.three_ds_failed'),
             'paypalError' => __('checkout_ui.paypal_error'),
@@ -507,5 +508,5 @@
 <script src="https://www.paypal.com/sdk/js?client-id={{ $paypalClientId }}&currency=USD&intent=capture&locale={{ $paypalLocale }}&components=buttons&disable-funding=card,credit,paylater" data-namespace="paypal_sdk" defer></script>
 @endif
 <script>window.LVT_CF = {!! json_encode($cfConfig, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!};</script>
-<script src="{{ asset('js/checkout-final.js') }}?v=20261216b" defer></script>
+<script src="{{ asset('js/checkout-final.js') }}?v=20261216c" defer></script>
 @endpush

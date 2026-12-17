@@ -41,8 +41,8 @@ class SecurityHeaders
             .'https://www.tripadvisor.com https://*.tripadvisor.com '
             .'https://www.google.com',
         'connect-src' => "'self' https://api.culqi.com https://*.culqi.com "
-            // Perfilado antifraude de Culqi3DS.
-            .'https://*.online-metrix.net https://m.vnforapps.com '
+            // Perfilado antifraude de Culqi3DS y registro propio de Cardinal (3DS).
+            .'https://*.cardinalcommerce.com https://*.online-metrix.net https://m.vnforapps.com '
             .'https://www.paypal.com https://*.paypal.com https://*.paypalobjects.com '
             .'https://www.google-analytics.com '
             .'https://maps.googleapis.com https://maps.gstatic.com '

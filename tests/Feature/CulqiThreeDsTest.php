@@ -491,7 +491,7 @@ class CulqiThreeDsTest extends TestCase
     public function test_texts_exist_in_es_en_pt(): void
     {
         foreach (['es', 'en', 'pt'] as $lang) {
-            foreach (['three_ds_required', 'three_ds_starting', 'three_ds_failed', 'three_ds_expired', 'three_ds_cart_changed', 'declined.operation_denied'] as $key) {
+            foreach (['session_expired', 'three_ds_required', 'three_ds_starting', 'three_ds_failed', 'three_ds_expired', 'three_ds_cart_changed', 'declined.operation_denied'] as $key) {
                 $this->assertTrue(\Illuminate\Support\Facades\Lang::has('checkout_culqi.'.$key, $lang, false), "$lang $key");
             }
         }
@@ -505,6 +505,7 @@ class CulqiThreeDsTest extends TestCase
         $this->assertMatchesRegularExpression('/form-action[^;]*cardinalcommerce/', $csp);
         // Sin este destino la ventana del banco nunca aparece (Cruise/Collect en cas.client.cardinaltrusted.com).
         $this->assertMatchesRegularExpression('/form-action[^;]*https:\/\/\*\.cardinaltrusted\.com/', $csp);
+        $this->assertMatchesRegularExpression('/connect-src[^;]*https:\/\/\*\.cardinalcommerce\.com/', $csp);
         // El perfilado salta entre subdominios (h., h64.) y también usa connect-src.
         foreach (['script-src', 'frame-src', 'connect-src'] as $directive) {
             $this->assertMatchesRegularExpression('/'.$directive.'[^;]*https:\/\/\*\.online-metrix\.net/', $csp);

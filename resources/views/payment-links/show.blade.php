@@ -244,10 +244,11 @@
     const createUrl = @json($plCreateUrl);
     const captureUrl = @json($plCaptureUrl);
 
-    function showMsg(text) {
+    function showMsg(text, isInfo) {
         const el = document.getElementById('payment-link-msg');
         if (!el) return;
         el.textContent = text;
+        el.classList.toggle('text-red-600', !isInfo);
         el.style.display = '';
     }
 
@@ -391,6 +392,8 @@
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf(), 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
                 body: JSON.stringify(payload),
             });
+            // 419: la sesión venció antes de llegar al cobro.
+            if (res.status === 419) return { success: false, message: @json(__('checkout_culqi.session_expired')) };
             return await res.json();
         }
 
@@ -418,7 +421,7 @@
         // el mismo intento y el mismo token. Devuelve la respuesta del 2.º envío, o null si no se completó.
         async function threeDs(tokenId, d) {
             if (!lib3ds()) { setBusy(false); showMsg(@json(__('checkout_culqi.three_ds_failed'))); return null; }
-            showMsg(@json(__('checkout_culqi.three_ds_starting')));
+            showMsg(@json(__('checkout_culqi.three_ds_starting')), true);
             let p;
             try {
                 p = await lib3ds().authenticate({ publicKey: @json($culqiPublicKey), tokenId: tokenId, amountCents: d.amount_cents, email: tokenEmail || collectCustomer().customer_email || '' });
