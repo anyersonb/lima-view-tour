@@ -138,9 +138,13 @@
                     @endif
                 </div>
 
-                {{-- Reserva ya pagada que subió de precio: que quede claro que esto es solo la diferencia. --}}
-                @php $isDifference = $isBalance && $booking?->isPriceIncreaseDue(); @endphp
-                @if ($isDifference)
+                {{-- Reserva ya pagada que subió de precio: que quede claro que esto es solo la diferencia.
+                     Con un adelanto, que esto es el saldo y no el total. --}}
+                @php
+                    $isDifference = $isBalance && $booking?->isPriceIncreaseDue();
+                    $isDepositBalance = $isBalance && ! $isDifference && $booking?->payment_status === 'partial' && (float) $booking->amount_paid > 0;
+                @endphp
+                @if ($isDifference || $isDepositBalance)
                     <div class="mt-5 grid gap-2 text-sm">
                         <div class="flex justify-between">
                             <span class="text-teal-800/70">{{ __('payment_links.balance_paid_label') }}</span>
@@ -149,7 +153,7 @@
                     </div>
                 @endif
                 <div class="mt-5 bg-cream-100 rounded-xl p-4 flex items-center justify-between">
-                    <span class="text-xs font-bold uppercase tracking-wide text-teal-800/70">{{ $isDifference ? __('payment_links.difference_due_label') : __('checkout.total') }}</span>
+                    <span class="text-xs font-bold uppercase tracking-wide text-teal-800/70">{{ $isDifference ? __('payment_links.difference_due_label') : ($isDepositBalance ? __('payment_links.balance_due_label') : __('checkout.total')) }}</span>
                     <span class="font-price text-2xl text-teal-800">US${{ number_format((float) $link->amount, 2) }}</span>
                 </div>
 

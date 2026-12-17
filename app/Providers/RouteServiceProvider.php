@@ -61,11 +61,19 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('tracking-ics', fn (Request $request) => Limit::perMinute(30)->by('tk-ics|'.$request->ip()));
 
         RateLimiter::for('checkout', function (Request $request) {
-            return Limit::perMinute(5)->by($request->ip());
+            return Limit::perMinute(5)->by($request->ip())->response(self::tooManyPayments());
         });
 
+        // Cobro con tarjeta: además del límite por IP, uno por link y otro por sesión. Con solo la IP, cambiar
+        // de red daba intentos infinitos para probar tarjetas. El reintento normal de un cliente no llega a 10.
+        RateLimiter::for('card-charge', fn (Request $request) => array_map(fn (Limit $l) => $l->response(self::tooManyPayments()), array_filter([
+            Limit::perMinute(5)->by('card-ip|'.$request->ip()),
+            $request->route('code') ? Limit::perHour(10)->by('card-link|'.$request->route('code')) : null,
+            $request->hasSession() ? Limit::perHour(15)->by('card-session|'.$request->session()->getId()) : null,
+        ])));
+
         // Segundo envío del cobro con 3DS: aparte de 'checkout' para que un cobro con 3DS (2 envíos) no gaste el cupo de reintentos.
-        RateLimiter::for('checkout-3ds', fn (Request $request) => Limit::perMinute(5)->by('3ds|'.$request->ip()));
+        RateLimiter::for('checkout-3ds', fn (Request $request) => Limit::perMinute(5)->by('3ds|'.$request->ip())->response(self::tooManyPayments()));
         RateLimiter::for('culqi-client-error', fn (Request $request) => Limit::perMinute(10)->by('cce|'.$request->ip()));
 
         // M-4 (docs/payment-links/SECURITY.md): el webhook de PayPal no
@@ -89,5 +97,20 @@ class RouteServiceProvider extends ServiceProvider
             Route::middleware('web')
                 ->group(base_path('routes/web.php'));
         });
+    }
+
+    /** El navegador muestra este mensaje tal cual: sin esto el cliente veía "Too Many Attempts." en inglés. */
+    private static function tooManyPayments(): \Closure
+    {
+        return function (Request $request, array $headers) {
+            $supported = config('app.supported_locales', ['es', 'en', 'pt']);
+            $locale = collect([$request->query('lang'), $request->route('locale'), $request->getPreferredLanguage($supported)])
+                ->first(fn ($l) => is_string($l) && in_array($l, $supported, true)) ?? 'es';
+            $message = __('checkout_culqi.too_many_attempts', [], $locale);
+
+            return $request->expectsJson()
+                ? response()->json(['success' => false, 'code' => 'too_many_attempts', 'message' => $message], 429, $headers)
+                : response($message, 429, $headers);
+        };
     }
 }

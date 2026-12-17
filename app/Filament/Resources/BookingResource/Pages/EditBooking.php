@@ -177,6 +177,11 @@ class EditBooking extends EditRecord
         $stateUntouched = ($data['payment_status'] ?? $current->payment_status) === $current->payment_status;
         $open = $current->status !== 'cancelled' && ($data['status'] ?? $current->status) !== 'cancelled';
 
+        // Un cambio manual del estado del pago redefine lo cobrado: lo que había a favor deja de valer.
+        if (! $stateUntouched && Booking::hasCustomerCreditColumn()) {
+            $data['customer_credit'] = null;
+        }
+
         if (! $wasPaidMoney || ! $stateUntouched || ! $open) {
             return $data;
         }
@@ -189,6 +194,12 @@ class EditBooking extends EditRecord
 
         $usd = fn (int $cents): string => 'US$'.number_format(PaymentPlan::fromCents(abs($cents)), 2);
         $balance = PaymentPlan::toCents($current->balance_due);
+        $credit = $current->customerCreditCents();
+        $keepCredit = function (int $cents) use (&$data): void {
+            if (Booking::hasCustomerCreditColumn()) {
+                $data['customer_credit'] = number_format(PaymentPlan::fromCents($cents), 2, '.', '');
+            }
+        };
 
         $this->guardAgainstChargeInFlight($current);
 
@@ -196,11 +207,12 @@ class EditBooking extends EditRecord
             if ($delta > 0) {
                 // Dinero que el cliente ya tenía a favor (el total bajó antes por debajo de lo cobrado): cubre
                 // primero la subida. Sin esto, bajar y volver a subir le cobraría dos veces lo mismo.
-                $credit = max(0, PaymentPlan::toCents($current->amount_paid) - PaymentPlan::toCents($current->total_price));
                 $used = min($credit, $delta);
                 $delta -= $used;
 
                 if ($delta === 0) {
+                    $keepCredit($credit - $used);
+
                     Notification::make()->warning()->persistent()
                         ->title('El cliente ya tenía pagado este total')
                         ->body('La reserva sigue Pagada: usamos '.$usd($used).' que el cliente tenía a favor. Si ya le habías devuelto ese dinero, cóbraselo aparte.')
@@ -221,6 +233,7 @@ class EditBooking extends EditRecord
                 $data['payment_status'] = 'partial';
                 $data['balance_due'] = number_format(PaymentPlan::fromCents($delta), 2, '.', '');
                 $data['price_increase_at'] = now();
+                $keepCredit(0);
 
                 Notification::make()->warning()->persistent()
                     ->title('Falta cobrar '.$usd($delta).' de esta reserva')
@@ -229,6 +242,8 @@ class EditBooking extends EditRecord
 
                 return $data;
             }
+
+            $keepCredit($credit - $delta);
 
             Notification::make()->warning()->persistent()
                 ->title('El total bajó '.$usd($delta).': ese dinero le corresponde al cliente')
@@ -258,6 +273,8 @@ class EditBooking extends EditRecord
         if (Booking::hasPriceIncreaseColumn()) {
             $data['price_increase_at'] = null;
         }
+
+        $keepCredit($credit - $newBalance);
 
         if ($newBalance < 0) {
             Notification::make()->warning()->persistent()

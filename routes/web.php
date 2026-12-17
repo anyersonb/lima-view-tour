@@ -85,7 +85,7 @@ Route::post('/pagar/{code}/culqi/charge-3ds', [PaymentLinkController::class, 'cu
     ->name('payment-links.culqi.charge-3ds');
 // Saldo con tarjeta (Culqi): solo para links purpose=balance.
 Route::post('/pagar/{code}/culqi/charge', [PaymentLinkController::class, 'culqiCharge'])
-    ->middleware('throttle:checkout')
+    ->middleware('throttle:card-charge')
     ->name('payment-links.culqi.charge');
 
 Route::prefix('{locale}')
@@ -179,7 +179,7 @@ Route::prefix('{locale}')
             ->name('checkout.paypal.capture');
         // Culqi (tarjetas): token de Culqi Checkout v4 -> cargo -> reservas.
         Route::post('/checkout/culqi/charge', [CheckoutController::class, 'culqiCharge'])
-            ->middleware('throttle:checkout')
+            ->middleware('throttle:card-charge')
             ->name('checkout.culqi.charge');
         // Segundo envío tras la autenticación 3DS (mismo intento, mismo importe).
         Route::post('/checkout/culqi/charge-3ds', [CheckoutController::class, 'culqiChargeThreeDs'])

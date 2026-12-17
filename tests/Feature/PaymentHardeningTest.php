@@ -277,6 +277,37 @@ class PaymentHardeningTest extends TestCase
         $this->assertEquals(100.0, (float) $partial->fresh()->amount_paid);
     }
 
+    /** M-3: cambiar de IP no da intentos infinitos de tarjeta sobre el mismo link. */
+    public function test_card_attempts_are_limited_per_link_even_from_different_ips(): void
+    {
+        $link = $this->standalone();
+        $other = $this->standalone();
+        Http::swap(new Factory());
+        Http::fake(['api.culqi.com/*' => Http::response(['object' => 'error', 'type' => 'card_error', 'code' => 'card_declined', 'decline_code' => 'insufficient_funds', 'user_message' => 'x'], 402)]);
+
+        foreach (range(1, 10) as $i) {
+            $this->assertNotSame(429, $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.'.$i])->pay($link)->status(), "intento $i");
+        }
+
+        $sent = count(Http::recorded());
+        $r = $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.99'])->withHeader('Accept-Language', 'es')->pay($link)->assertStatus(429);
+        $this->assertStringContainsString('Demasiados intentos', $r->json('message'));
+        $this->assertCount($sent, Http::recorded(), 'El intento bloqueado no llega a Culqi.');
+        $this->assertNotSame(429, $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.98'])->pay($other)->status(), 'Otro link no se ve afectado.');
+    }
+
+    public function test_the_limit_message_is_in_the_customers_language(): void
+    {
+        $url = fn (string $l) => route('checkout.culqi.charge', ['locale' => $l]);
+        foreach (['es' => 'Demasiados intentos', 'en' => 'Too many payment attempts', 'pt' => 'Muitas tentativas'] as $l => $text) {
+            $ip = ['REMOTE_ADDR' => '10.1.0.'.strlen($text)];
+            foreach (range(1, 5) as $i) {
+                $this->withServerVariables($ip)->postJson($url($l), []);
+            }
+            $this->assertStringContainsString($text, $this->withServerVariables($ip)->postJson($url($l), [])->assertStatus(429)->json('message'));
+        }
+    }
+
     /** T16 + Poc2: formulario abierto antes del pago. */
     public function test_a_stale_form_cannot_undo_a_payment(): void
     {

@@ -36,6 +36,7 @@ class Booking extends Model
         'paid_at' => 'datetime',
         'balance_reminder_sent_at' => 'datetime',
         'price_increase_at' => 'datetime',
+        'customer_credit' => 'decimal:2',
         // Seguimiento de la compra (27-nov-2026)
         'operator_confirmed_at' => 'datetime',
         'logistics_confirmed_at' => 'datetime',
@@ -174,6 +175,31 @@ class Booking extends Model
         }
 
         return $has;
+    }
+
+    /** Seguro mientras la migración de bookings.customer_credit no haya corrido. */
+    public static function hasCustomerCreditColumn(): bool
+    {
+        static $has = null;
+
+        if ($has !== true) {
+            $has = \Illuminate\Support\Facades\Schema::hasColumn('bookings', 'customer_credit');
+        }
+
+        return $has;
+    }
+
+    /**
+     * Dinero a favor del cliente (en centavos): pagó más que el total actual. Si no está guardado se deduce
+     * de los importes, que no ve el cupón del checkout (allí el total es bruto y lo pagado neto).
+     */
+    public function customerCreditCents(): int
+    {
+        $stored = $this->getAttributes()['customer_credit'] ?? null;
+
+        return $stored !== null
+            ? PaymentPlan::toCents($stored)
+            : max(0, PaymentPlan::toCents($this->amount_paid) - PaymentPlan::toCents($this->total_price));
     }
 
     /** Momento del primer pago: paid_at, o created_at si aún no existe la columna / el dato. */

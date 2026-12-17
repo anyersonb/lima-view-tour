@@ -485,6 +485,48 @@ class PaidBookingPriceIncreaseTest extends TestCase
         $this->assertEquals(100.00, (float) $below->fresh()->balance_due);
     }
 
+    /** Con cupón el total es bruto: el saldo a favor no se puede deducir de los importes, se guarda. */
+    public function test_going_down_and_back_up_with_a_coupon_never_charges_more_than_agreed(): void
+    {
+        // Pagada: bruto 200, cupón 20, pagó 180. Baja a 100 (a favor 100) y vuelve a 200: no debe nada.
+        $paid = $this->paid(['amount_paid' => 180]);
+        $this->edit($paid, ['total_price' => '100.00']);
+        $this->assertEquals(100.00, (float) $paid->fresh()->customer_credit);
+        $this->edit($paid->fresh(), ['total_price' => '200.00'])->assertNotified('El cliente ya tenía pagado este total');
+        $this->assertSame('paid', $paid->fresh()->payment_status);
+        $this->assertEquals(0.00, (float) $paid->fresh()->customer_credit);
+
+        // Adelanto: bruto 200, cupón 20, pagó 90 y debe 90. Baja a 80 (a favor 30) y vuelve a 200: debe 90 otra vez.
+        $deposit = $this->deposit(['payment_reference' => 'chr_dc', 'amount_paid' => 90, 'balance_due' => 90]);
+        $this->edit($deposit, ['total_price' => '80.00'])->assertNotified('Al cliente le corresponden US$30.00 a favor');
+        $this->assertEquals(30.00, (float) $deposit->fresh()->customer_credit);
+        $this->edit($deposit->fresh(), ['total_price' => '200.00']);
+        $this->assertEquals(90.00, (float) $deposit->fresh()->balance_due);
+        $this->assertEquals(90.00, (float) $deposit->fresh()->amount_paid);
+    }
+
+    public function test_a_credit_is_used_little_by_little_and_old_bookings_without_amount_paid_are_protected(): void
+    {
+        $b = $this->paid(['amount_paid' => 0]); // importe antiguo sin registrar
+        $this->edit($b, ['total_price' => '100.00']);
+        $this->edit($b->fresh(), ['total_price' => '150.00']);
+        $this->assertSame('paid', $b->fresh()->payment_status);
+        $this->assertEquals(50.00, (float) $b->fresh()->customer_credit);
+        $this->edit($b->fresh(), ['total_price' => '230.00']);
+        $this->assertEquals(30.00, (float) $b->fresh()->balance_due);
+        $this->assertEquals(0.00, (float) $b->fresh()->customer_credit);
+    }
+
+    public function test_the_public_link_of_a_deposit_says_balance_and_not_total(): void
+    {
+        foreach (['es' => ['Ya pagado', 'Saldo a pagar'], 'en' => ['Already paid', 'Balance to pay'], 'pt' => ['Já pago', 'Saldo a pagar']] as $lang => $texts) {
+            $b = $this->deposit(['payment_reference' => 'chr_l_'.$lang]);
+            $link = $this->service()->createLink($b, null, false);
+            $r = $this->get(route('payment-links.show', ['code' => $link->code, 'lang' => $lang]))->assertOk();
+            $r->assertSee($texts[0])->assertSee($texts[1]);
+        }
+    }
+
     public function test_the_total_of_a_deposit_is_not_changed_while_its_balance_is_being_charged(): void
     {
         $b = $this->deposit();
