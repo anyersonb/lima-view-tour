@@ -103,6 +103,25 @@ class AbandonedCart extends Model
         return $this->status === 'converted';
     }
 
+    /**
+     * ¿Se puede crear todavía la reserva de algún tour? Sí mientras esté abierto, y también si se cerró a
+     * mano ("Cerrar sin crear reserva") sin enlazar una reserva existente: cerrarlo así no puede dejar la
+     * venta fuera de Reservas para siempre.
+     */
+    public function canConvert(): bool
+    {
+        if (! self::hasConversionColumns() || $this->pendingRows() === []) {
+            return false;
+        }
+
+        if (! $this->isConverted()) {
+            return true;
+        }
+
+        return $this->converted_via === 'manual_sale'
+            && ($this->booking_id === null || in_array((int) $this->booking_id, array_map('intval', $this->convertedRows()), true));
+    }
+
     public function getItemsCountAttribute(): int
     {
         return collect($this->items ?? [])->sum(fn ($i) => (int) ($i['quantity'] ?? 1));

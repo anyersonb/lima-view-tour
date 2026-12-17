@@ -415,6 +415,50 @@ class AbandonedCartConversionTest extends TestCase
         Mail::assertNothingSent();
     }
 
+    /** 17-dic: un carrito marcado como vendido quedaba cerrado y su venta nunca podía pasar a Reservas. */
+    public function test_a_cart_closed_by_hand_without_booking_can_still_be_converted(): void
+    {
+        $this->admin();
+        Mail::fake();
+        $t = $this->tour();
+        $cart = $this->cart([$this->item($t), $this->item($t, 'r2')]);
+        app(AbandonedCartConversionService::class)->markSold($cart->id);
+        $closedAt = $cart->fresh()->converted_at;
+
+        Livewire::test(ListAbandonedCarts::class)
+            ->assertTableActionVisible('convertPick', $cart->fresh())
+            ->assertTableActionHidden('resend', $cart->fresh());
+        Livewire::test(ViewAbandonedCart::class, ['record' => $cart->getRouteKey()])->assertSee('Falta crear la reserva');
+
+        $this->create($cart, 'r1')->assertFormSet(['customer_name' => 'Rosa Martínez', 'total_price' => '300.00'])
+            ->call('create')->assertHasNoFormErrors();
+        $this->assertSame('converted', $cart->fresh()->status, 'Sigue cerrado: no vuelve a recibir recordatorios.');
+        $this->assertSame(['r2'], array_keys($cart->fresh()->pendingRows()));
+
+        $this->create($cart, 'r2')->call('create')->assertHasNoFormErrors();
+        $cart = $cart->fresh();
+        $this->assertSame(2, Booking::count());
+        $this->assertSame('panel', $cart->converted_via);
+        $this->assertEquals($closedAt, $cart->converted_at);
+        $this->assertFalse($cart->canConvert());
+
+        $this->create($cart, 'r1')->assertNotified('No se puede convertir este carrito');
+        $this->assertSame(2, Booking::count());
+    }
+
+    public function test_a_cart_closed_by_hand_with_a_linked_booking_cannot_be_converted_again(): void
+    {
+        $this->admin();
+        $t = $this->tour();
+        $booking = Booking::factory()->create(['tour_id' => $t->id]);
+        $cart = $this->cart([$this->item($t)]);
+        app(AbandonedCartConversionService::class)->markSold($cart->id, $booking->id);
+
+        Livewire::test(ListAbandonedCarts::class)->assertTableActionHidden('convert', $cart->fresh());
+        $this->create($cart, 'r1')->assertNotified('No se puede convertir este carrito');
+        $this->assertSame(1, Booking::count());
+    }
+
     public function test_mark_as_sold_can_link_an_existing_booking_and_changes_nothing_else(): void
     {
         $this->admin();
@@ -460,7 +504,7 @@ class AbandonedCartConversionTest extends TestCase
 
         Livewire::test(ListAbandonedCarts::class)
             ->mountTableAction('markSold', $cart)
-            ->assertSee('NO se crea ninguna reserva ni ningún cobro');
+            ->assertSee('Esta venta NO va a aparecer en Reservas');
 
         $this->assertSame('active', $cart->fresh()->status, 'Abrir la confirmación no cierra el carrito.');
     }

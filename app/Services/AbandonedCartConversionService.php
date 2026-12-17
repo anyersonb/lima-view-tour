@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * "Convertir en reserva" y "Marcar como vendido" de un carrito abandonado (panel).
+ * "Convertir en reserva" y "Cerrar sin crear reserva" de un carrito abandonado (panel).
  *
  * Reglas:
  *  - Todo sale del carrito guardado en la base de datos: la URL solo dice QUÉ carrito y QUÉ tour.
@@ -40,7 +40,7 @@ class AbandonedCartConversionService
             throw new CartConversionException('Falta aplicar una actualización de la base de datos para convertir carritos. Avisa al equipo técnico.');
         }
 
-        if ($cart->isConverted()) {
+        if ($cart->isConverted() && ! $cart->canConvert()) {
             throw new CartConversionException('Este carrito ya se convirtió en reserva.');
         }
 
@@ -164,7 +164,7 @@ class AbandonedCartConversionService
             $notices[] = [
                 'type' => 'info',
                 'title' => "El carrito tiene {$others} tour(s) más",
-                'body' => 'Esta reserva es solo de este tour. El carrito sigue activo hasta que conviertas los demás.',
+                'body' => 'Esta reserva es solo de este tour. Vuelve al carrito para crear la reserva de los demás.',
             ];
         }
 
@@ -231,7 +231,7 @@ class AbandonedCartConversionService
         // Cuando TODOS los tours tienen reserva, el carrito se cierra.
         if (array_diff_key($cart->rows(), $rows) === []) {
             $cart->status = 'converted';
-            $cart->converted_at = now();
+            $cart->converted_at ??= now(); // si ya se había cerrado a mano, se respeta esa fecha
             $cart->converted_via = 'panel';
         }
 
@@ -239,8 +239,8 @@ class AbandonedCartConversionService
     }
 
     /**
-     * "Marcar como vendido": cierra el carrito sin crear reserva ni cobro; opcionalmente lo enlaza a una
-     * reserva que ya existe.
+     * "Cerrar sin crear reserva": cierra el carrito sin crear reserva ni cobro; opcionalmente lo enlaza a una
+     * reserva que ya existe. Si no se enlaza ninguna, después todavía se puede convertir.
      *
      * @return bool false si el carrito ya estaba convertido (no se toca nada)
      */

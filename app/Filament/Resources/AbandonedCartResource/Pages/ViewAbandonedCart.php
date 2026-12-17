@@ -24,6 +24,7 @@ class ViewAbandonedCart extends ViewRecord
                 ->url($record->whatsapp_url)
                 ->openUrlInNewTab()
                 ->visible(filled($record->whatsapp_url)),
+            Actions\EditAction::make()->label('Editar')->color('gray'),
             // Agrupados para que todos los botones quepan en una pantalla de portátil.
             Actions\ActionGroup::make([
                 Actions\Action::make('call')

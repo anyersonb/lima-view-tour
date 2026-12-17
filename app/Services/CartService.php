@@ -30,7 +30,7 @@ class CartService
      * esto, sumar dos filas de más de 20 pax en total recortaba la
      * diferencia en silencio con `min(20, ...)`.
      */
-    private const MAX_PAX_PER_ROW = 20;
+    public const MAX_PAX_PER_ROW = 20;
 
     // ─────────────────────────────────────────────────────────────
     //  Mutations
@@ -355,7 +355,7 @@ class CartService
     //  Helpers
     // ─────────────────────────────────────────────────────────────
 
-    private function buildRowId(int|string $tourId, string $travelDate, ?string $slot = null): string
+    public function buildRowId(int|string $tourId, string $travelDate, ?string $slot = null): string
     {
         return md5($tourId.$travelDate.($slot ? '|'.$slot : ''));
     }
@@ -367,7 +367,7 @@ class CartService
      * @param  array<string, mixed>  $row
      * @return array<string, mixed>
      */
-    private function withTotals(array $row, ?float $extrasTotal = null, bool $reprice = false): array
+    public function withTotals(array $row, ?float $extrasTotal = null, bool $reprice = false): array
     {
         if ($reprice || ($extrasTotal === null && ! empty($row['extras']))) {
             $row = $this->repriceExtras($row);

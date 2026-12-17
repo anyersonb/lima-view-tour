@@ -6,6 +6,7 @@ use App\Filament\Resources\AbandonedCartResource\Pages;
 use App\Mail\AbandonedCartReminder;
 use App\Models\AbandonedCart;
 use App\Models\Booking;
+use App\Models\Tour;
 use App\Services\AbandonedCartConversionService;
 use App\Support\BookingCalendar;
 use Filament\Forms;
@@ -18,6 +19,7 @@ use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
@@ -67,9 +69,69 @@ class AbandonedCartResource extends Resource
         return false;
     }
 
+    /** Con reserva ya creada, los cambios se hacen en la reserva, no en el carrito. */
+    public static function canEdit(Model $record): bool
+    {
+        return $record instanceof AbandonedCart && $record->canConvert() && parent::canEdit($record);
+    }
+
+    /** Pantalla "Editar". El guardado y las validaciones de fondo están en App\Services\AbandonedCartEditor. */
     public static function form(Form $form): Form
     {
-        return $form->schema([]);
+        $tour = fn (Forms\Get $get): ?Tour => $get('tour_id') ? Tour::query()->find($get('tour_id')) : null;
+
+        return $form->schema([
+            Forms\Components\Section::make('Contacto')
+                ->columns(2)
+                ->schema([
+                    Forms\Components\TextInput::make('name')->label('Nombre')->maxLength(255),
+                    Forms\Components\TextInput::make('email')->label('Correo')->email()->maxLength(255)
+                        ->helperText('A este correo llegan los recordatorios del carrito.'),
+                    Forms\Components\TextInput::make('phone')->label('Teléfono')->tel()->maxLength(255)
+                        ->helperText('Con código de país si no es de Perú.'),
+                    Forms\Components\Select::make('locale')->label('Idioma del cliente')
+                        ->options(['es' => 'Español', 'en' => 'Inglés', 'pt' => 'Portugués'])
+                        ->required()->native(false)->selectablePlaceholder(false),
+                ]),
+
+            Forms\Components\Section::make('Tours en el carrito')
+                ->description('Guardar no envía correos ni crea reservas. El cliente verá estos cambios si abre su enlace de recuperación. El precio sale del catálogo: para dar un descuento, hazlo al convertir en reserva. Los tours que ya tienen reserva no aparecen aquí.')
+                ->schema([
+                    Forms\Components\Repeater::make('rows')
+                        ->hiddenLabel()
+                        ->addActionLabel('Agregar tour')
+                        ->reorderable(false)
+                        ->minItems(1)
+                        ->maxItems(20)
+                        ->columns(4)
+                        ->schema([
+                            Forms\Components\Hidden::make('key'),
+                            Forms\Components\Hidden::make('missing_tour'),
+                            Forms\Components\Select::make('tour_id')
+                                ->label('Tour')
+                                ->options(fn (): array => Tour::query()->orderBy('title_es')->get(['id', 'title_es', 'price'])
+                                    ->mapWithKeys(fn (Tour $t): array => [$t->id => $t->title_es.' — US$'.number_format((float) $t->price, 2)])->all())
+                                ->searchable()
+                                ->live()
+                                ->afterStateUpdated(fn (Forms\Set $set) => $set('departure_slot', null))
+                                ->required(fn (Forms\Get $get): bool => blank($get('missing_tour')))
+                                ->helperText(fn (Forms\Get $get): ?string => filled($get('missing_tour'))
+                                    ? '«'.$get('missing_tour').'» ya no está en el catálogo. Déjalo vacío para conservarlo o elige otro.'
+                                    : null)
+                                ->columnSpanFull(),
+                            Forms\Components\DatePicker::make('travel_date')->label('Fecha del tour')->required()->native(false)->displayFormat('d/m/Y'),
+                            Forms\Components\Select::make('departure_slot')
+                                ->label('Horario de salida')
+                                ->options(fn (Forms\Get $get): array => collect(BookingCalendar::slots($tour($get)))
+                                    ->mapWithKeys(fn (string $t): array => [$t => BookingCalendar::timeLabel($t, 'es')])->all())
+                                ->visible(fn (Forms\Get $get): bool => BookingCalendar::hasMultipleSlots($tour($get)))
+                                ->required()
+                                ->native(false),
+                            Forms\Components\TextInput::make('adults')->label('Adultos')->integer()->minValue(1)->maxValue(20)->default(1)->required(),
+                            Forms\Components\TextInput::make('children')->label('Niños')->integer()->minValue(0)->maxValue(19)->default(0)->required(),
+                        ]),
+                ]),
+        ]);
     }
 
     /**
@@ -163,9 +225,11 @@ class AbandonedCartResource extends Resource
                         TextEntry::make('converted_via')
                             ->label('Cómo se cerró')
                             ->visible(fn (AbandonedCart $record) => AbandonedCart::hasConversionColumns() && $record->isConverted())
-                            ->formatStateUsing(fn (?string $state) => match ($state) {
+                            ->formatStateUsing(fn (?string $state, AbandonedCart $record) => match ($state) {
                                 'panel' => 'Se convirtió en reserva desde el panel',
-                                'manual_sale' => 'Marcado como vendido a mano',
+                                'manual_sale' => $record->canConvert()
+                                    ? 'Marcado como vendido a mano. Falta crear la reserva: usa "Convertir en reserva".'
+                                    : 'Marcado como vendido a mano',
                                 default => 'Por la web (el cliente compró)',
                             })
                             ->placeholder('—'),
@@ -177,7 +241,7 @@ class AbandonedCartResource extends Resource
                             ->placeholder('—'),
                         TextEntry::make('tours_with_booking')
                             ->label('Tours con reserva')
-                            ->visible(fn (AbandonedCart $record) => AbandonedCart::hasConversionColumns() && $record->converted_via !== 'manual_sale')
+                            ->visible(fn (AbandonedCart $record) => AbandonedCart::hasConversionColumns() && ($record->converted_via !== 'manual_sale' || $record->canConvert()))
                             ->state(fn (AbandonedCart $record): string => count($record->convertedRows()).' de '.count($record->rows())),
                     ]),
 
@@ -368,6 +432,7 @@ class AbandonedCartResource extends Resource
                     ->url(fn (AbandonedCart $r) => $r->tel_url)
                     ->visible(fn (AbandonedCart $r) => filled($r->tel_url)),
                 Tables\Actions\ViewAction::make(),
+                Tables\Actions\EditAction::make(),
                 ...static::conversionActions(Tables\Actions\Action::class),
                 Tables\Actions\Action::make('resend')
                     ->label('Reenviar recordatorio')
@@ -413,14 +478,14 @@ class AbandonedCartResource extends Resource
     }
 
     /**
-     * "Convertir en reserva", "Ver reserva" y "Marcar como vendido": las mismas en la tabla y en la vista.
+     * "Convertir en reserva", "Ver reserva" y "Cerrar sin crear reserva": las mismas en la tabla y en la vista.
      *
      * @param  class-string<\Filament\Actions\Action|Tables\Actions\Action>  $actionClass
      * @return list<\Filament\Actions\Action|Tables\Actions\Action>
      */
     public static function conversionActions(string $actionClass): array
     {
-        $open = fn (AbandonedCart $r): bool => AbandonedCart::hasConversionColumns() && ! $r->isConverted();
+        $open = fn (AbandonedCart $r): bool => $r->canConvert();
 
         return [
             // Un solo tour pendiente: va directo al formulario.
@@ -438,7 +503,7 @@ class AbandonedCartResource extends Resource
                 ->color('primary')
                 ->visible(fn (AbandonedCart $record): bool => $open($record) && count($record->pendingRows()) > 1)
                 ->modalHeading('¿Qué tour quieres convertir en reserva?')
-                ->modalDescription('Este carrito tiene varios tours. Se convierten de uno en uno: el carrito sigue activo hasta que todos tengan su reserva.')
+                ->modalDescription('Este carrito tiene varios tours. Se convierten de uno en uno: repite este paso hasta que todos tengan su reserva.')
                 ->modalSubmitActionLabel('Abrir la reserva')
                 ->form(fn (AbandonedCart $record): array => [
                     Forms\Components\Select::make('row')
@@ -471,14 +536,14 @@ class AbandonedCartResource extends Resource
 
             // Venta cerrada por otra vía (WhatsApp, oficina...): cierra el carrito sin crear reserva ni cobro.
             $actionClass::make('markSold')
-                ->label('Marcar como vendido')
+                ->label('Cerrar sin crear reserva')
                 ->icon('heroicon-o-check-badge')
-                ->color('success')
+                ->color('gray')
                 ->visible(fn (AbandonedCart $record): bool => ! $record->isConverted())
                 ->requiresConfirmation()
-                ->modalHeading('Marcar este carrito como vendido')
-                ->modalDescription('Úsalo cuando el cliente ya compró por otro medio (WhatsApp, oficina...). El carrito se cierra y deja de recibir recordatorios. NO se crea ninguna reserva ni ningún cobro.')
-                ->modalSubmitActionLabel('Sí, marcar como vendido')
+                ->modalHeading('Cerrar el carrito SIN crear la reserva')
+                ->modalDescription('Esta venta NO va a aparecer en Reservas. Si quieres que pase a Reservas con los datos del cliente, cancela y usa "Convertir en reserva". Usa esta opción solo si la reserva ya está cargada o no hace falta: el carrito se cierra y deja de recibir recordatorios.')
+                ->modalSubmitActionLabel('Sí, cerrar sin reserva')
                 ->form([
                     Forms\Components\Select::make('booking_id')
                         ->label('Reserva que ya existe (opcional)')
@@ -500,7 +565,7 @@ class AbandonedCartResource extends Resource
                     $record->refresh(); // que la pantalla muestre ya "Convertido"
 
                     $done
-                        ? \Filament\Notifications\Notification::make()->success()->title('Carrito marcado como vendido')->body('No se creó ninguna reserva ni cobro.')->send()
+                        ? \Filament\Notifications\Notification::make()->success()->title('Carrito cerrado')->body($record->canConvert() ? 'No se creó ninguna reserva. Si la necesitas, usa "Convertir en reserva" en este mismo carrito.' : 'No se creó ninguna reserva ni cobro nuevo.')->send()
                         : \Filament\Notifications\Notification::make()->warning()->title('Este carrito ya estaba convertido')->body('No cambiamos nada.')->send();
                 }),
         ];
@@ -546,6 +611,7 @@ class AbandonedCartResource extends Resource
         return [
             'index' => Pages\ListAbandonedCarts::route('/'),
             'view' => Pages\ViewAbandonedCart::route('/{record}'),
+            'edit' => Pages\EditAbandonedCart::route('/{record}/edit'),
         ];
     }
 }
