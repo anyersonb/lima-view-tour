@@ -544,7 +544,7 @@ class BookingResource extends Resource
                         ->weight(fn (Booking $record) => $record->paid_at ? null : \Filament\Support\Enums\FontWeight::Medium)
                         ->description(function (Booking $record): ?string {
                             if ($record->balance_paid_at) {
-                                return 'Saldo: '.$record->balance_paid_at->copy()->timezone(\App\Support\BookingCalendar::timezone())->format('d/m H:i');
+                                return 'Saldo pagado: '.$record->balance_paid_at->copy()->timezone(\App\Support\BookingCalendar::timezone())->format('d/m H:i');
                             }
 
                             return $record->payment_status === 'partial'
@@ -579,7 +579,7 @@ class BookingResource extends Resource
                         ->badge()
                         ->color(fn (?string $state): string => filled($state) ? 'info' : 'gray')
                         ->formatStateUsing(fn (?string $state): string => \App\Support\SaleSource::label($state))
-                        ->default(null),
+                        ->placeholder('Sin registrar'),
                 ] : []),
                 Tables\Columns\TextColumn::make('tour_title_snapshot')
                     ->label('Tour')

@@ -24,16 +24,19 @@ class ViewAbandonedCart extends ViewRecord
                 ->url($record->whatsapp_url)
                 ->openUrlInNewTab()
                 ->visible(filled($record->whatsapp_url)),
-            Actions\Action::make('call')
-                ->label('Llamar')
-                ->icon('heroicon-o-phone')
-                ->url($record->tel_url)
-                ->visible(filled($record->tel_url)),
-            Actions\Action::make('email')
-                ->label('Enviar correo')
-                ->icon('heroicon-o-envelope')
-                ->url($record->mailto_url)
-                ->visible(filled($record->mailto_url)),
+            // Agrupados para que todos los botones quepan en una pantalla de portátil.
+            Actions\ActionGroup::make([
+                Actions\Action::make('call')
+                    ->label('Llamar')
+                    ->icon('heroicon-o-phone')
+                    ->url($record->tel_url)
+                    ->visible(filled($record->tel_url)),
+                Actions\Action::make('email')
+                    ->label('Enviar correo')
+                    ->icon('heroicon-o-envelope')
+                    ->url($record->mailto_url)
+                    ->visible(filled($record->mailto_url)),
+            ])->label('Otros contactos')->icon('heroicon-o-ellipsis-horizontal')->button()->color('gray'),
             ...array_map(
                 fn (Actions\Action $action) => $action->record($record),
                 AbandonedCartResource::conversionActions(Actions\Action::class),

@@ -48,6 +48,7 @@ return [
     'balance_page_heading' => 'Paga el saldo de tu reserva',
     'balance_booking_label' => 'Reserva',
     'balance_paid_label' => 'Ya pagado',
+    'difference_due_label' => 'Diferencia por pagar',
     'balance_due_label' => 'Saldo a pagar',
     'balance_deadline_label' => 'Pagar antes del',
     'balance_changed' => 'El importe de esta reserva cambió o ya fue pagado. Si necesitas un nuevo enlace de pago, contáctanos.',

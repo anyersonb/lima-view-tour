@@ -197,6 +197,45 @@ class PaidBookingPriceIncreaseTest extends TestCase
         $this->assertEquals(200.00, (float) $b->amount_paid);
     }
 
+    public function test_saving_twice_without_reloading_keeps_the_difference_owed(): void
+    {
+        Mail::fake();
+        $this->admin();
+        $b = $this->paid();
+
+        $page = Livewire::test(EditBooking::class, ['record' => $b->getRouteKey()])
+            ->set('data.adults', 3)
+            ->call('save')
+            ->assertSet('data.payment_status', 'partial')
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $b = $b->fresh();
+        $this->assertSame('partial', $b->payment_status, 'El segundo guardado no puede borrar la deuda.');
+        $this->assertEquals(100.00, (float) $b->balance_due);
+        $this->assertEquals(200.00, (float) $b->amount_paid, 'No se registra dinero que no entró.');
+        $this->assertNotNull($b->price_increase_at);
+
+        // Y al revés: si vuelve al total que ya pagó, el formulario también queda en Pagada.
+        $page->set('data.adults', 2)->call('save')->assertSet('data.payment_status', 'paid')->call('save');
+        $b = $b->fresh();
+        $this->assertSame('paid', $b->payment_status);
+        $this->assertEquals(200.00, (float) $b->amount_paid);
+    }
+
+    public function test_the_public_link_says_it_is_only_the_difference(): void
+    {
+        Mail::fake();
+        $b = $this->paid();
+        $this->edit($b, ['adults' => 3, 'total_price' => '300.00']);
+        $link = $this->service()->createLink($b->fresh(), null, false);
+
+        foreach (['es' => 'Diferencia por pagar', 'en' => 'Difference to pay', 'pt' => 'Diferença a pagar'] as $locale => $label) {
+            $this->assertSame($label, __('payment_links.difference_due_label', [], $locale));
+        }
+        $this->get('/pagar/'.$link->code)->assertOk()->assertSee('Diferencia por pagar')->assertSee('US$200.00')->assertSee('US$100.00');
+    }
+
     // ── Cron, correos y seguimiento ────────────────────────────────────────
 
     public function test_no_cron_cancels_reminds_or_flags_a_paid_booking_that_went_up(): void

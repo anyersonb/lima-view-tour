@@ -138,8 +138,18 @@
                     @endif
                 </div>
 
+                {{-- Reserva ya pagada que subió de precio: que quede claro que esto es solo la diferencia. --}}
+                @php $isDifference = $isBalance && $booking?->isPriceIncreaseDue(); @endphp
+                @if ($isDifference)
+                    <div class="mt-5 grid gap-2 text-sm">
+                        <div class="flex justify-between">
+                            <span class="text-teal-800/70">{{ __('payment_links.balance_paid_label') }}</span>
+                            <b class="text-teal-800">US${{ number_format((float) $booking->amount_paid, 2) }}</b>
+                        </div>
+                    </div>
+                @endif
                 <div class="mt-5 bg-cream-100 rounded-xl p-4 flex items-center justify-between">
-                    <span class="text-xs font-bold uppercase tracking-wide text-teal-800/70">{{ __('checkout.total') }}</span>
+                    <span class="text-xs font-bold uppercase tracking-wide text-teal-800/70">{{ $isDifference ? __('payment_links.difference_due_label') : __('checkout.total') }}</span>
                     <span class="font-price text-2xl text-teal-800">US${{ number_format((float) $link->amount, 2) }}</span>
                 </div>
 

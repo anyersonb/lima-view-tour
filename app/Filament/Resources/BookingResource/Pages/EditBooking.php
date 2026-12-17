@@ -38,7 +38,16 @@ class EditBooking extends EditRecord
 
     protected function afterSave(): void
     {
-        $this->paymentSeen = self::paymentFingerprint($this->getRecord()->fresh());
+        $saved = $this->getRecord()->fresh();
+        $this->paymentSeen = self::paymentFingerprint($saved);
+
+        // El guardado pudo cambiar el estado del pago (p. ej. Pagada -> falta una diferencia). Si el formulario
+        // siguiera mostrando "Pagado", pulsar "Guardar" otra vez borraría la deuda como si se hubiera cobrado.
+        foreach (['payment_status', 'amount_paid', 'balance_due'] as $field) {
+            if (array_key_exists($field, $saved->getAttributes())) {
+                $this->data[$field] = $saved->getAttributes()[$field];
+            }
+        }
     }
 
     protected function getHeaderActions(): array

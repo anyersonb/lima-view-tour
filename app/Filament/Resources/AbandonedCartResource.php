@@ -7,6 +7,7 @@ use App\Mail\AbandonedCartReminder;
 use App\Models\AbandonedCart;
 use App\Models\Booking;
 use App\Services\AbandonedCartConversionService;
+use App\Support\BookingCalendar;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -20,6 +21,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\HtmlString;
 
 class AbandonedCartResource extends Resource
 {
@@ -155,9 +157,9 @@ class AbandonedCartResource extends Resource
                         TextEntry::make('total')->label('Total')->money('USD'),
                         TextEntry::make('coupon_code')->label('Cupón usado')->placeholder('—'),
                         TextEntry::make('reminders_sent')->label('Recordatorios enviados'),
-                        TextEntry::make('last_activity_at')->label('Última actividad')->dateTime('d/m/Y H:i'),
-                        TextEntry::make('last_reminder_at')->label('Último recordatorio')->dateTime('d/m/Y H:i')->placeholder('—'),
-                        TextEntry::make('converted_at')->label('Convertido el')->dateTime('d/m/Y H:i')->placeholder('—'),
+                        TextEntry::make('last_activity_at')->label('Última actividad')->dateTime('d/m/Y H:i', BookingCalendar::timezone()),
+                        TextEntry::make('last_reminder_at')->label('Último recordatorio')->dateTime('d/m/Y H:i', BookingCalendar::timezone())->placeholder('—'),
+                        TextEntry::make('converted_at')->label('Convertido el')->dateTime('d/m/Y H:i', BookingCalendar::timezone())->placeholder('—'),
                         TextEntry::make('converted_via')
                             ->label('Cómo se cerró')
                             ->visible(fn (AbandonedCart $record) => AbandonedCart::hasConversionColumns() && $record->isConverted())
@@ -170,12 +172,12 @@ class AbandonedCartResource extends Resource
                         TextEntry::make('booking.reference')
                             ->label('Reserva enlazada')
                             ->visible(fn () => AbandonedCart::hasConversionColumns())
-                            ->url(fn (AbandonedCart $record): ?string => $record->booking ? BookingResource::getUrl('edit', ['record' => $record->booking]) : null)
-                            ->color('primary')
+                            // Un carrito con varios tours tiene una reserva por tour: se listan todas.
+                            ->state(fn (AbandonedCart $record): ?HtmlString => static::linkedBookingsHtml($record))
                             ->placeholder('—'),
                         TextEntry::make('tours_with_booking')
                             ->label('Tours con reserva')
-                            ->visible(fn () => AbandonedCart::hasConversionColumns())
+                            ->visible(fn (AbandonedCart $record) => AbandonedCart::hasConversionColumns() && $record->converted_via !== 'manual_sale')
                             ->state(fn (AbandonedCart $record): string => count($record->convertedRows()).' de '.count($record->rows())),
                     ]),
 
@@ -191,6 +193,13 @@ class AbandonedCartResource extends Resource
                                 TextEntry::make('children')->label('Niños'),
                                 TextEntry::make('unit_price')->label('Precio unit.')->money('USD'),
                                 TextEntry::make('subtotal')->label('Subtotal')->money('USD'),
+                                TextEntry::make('extras')
+                                    ->label('Extras (incluidos en el subtotal)')
+                                    ->columnSpanFull()
+                                    ->visible(fn ($state): bool => filled($state))
+                                    ->formatStateUsing(fn ($state): string => is_array($state)
+                                        ? ($state['name'] ?? 'Extra').' · US$'.number_format((float) ($state['total'] ?? 0), 2)
+                                        : (string) $state),
                             ])
                             ->columns(7),
                     ]),
@@ -221,7 +230,7 @@ class AbandonedCartResource extends Resource
                     ->placeholder('(sin teléfono)')
                     ->description(fn (AbandonedCart $r) => (! $r->phone && $r->customer?->phone) ? 'Del perfil del cliente' : null),
                 Tables\Columns\TextColumn::make('items_count')
-                    ->label('Ítems')
+                    ->label('Personas')
                     ->badge(),
                 Tables\Columns\TextColumn::make('total')
                     ->label('Total')
@@ -254,11 +263,11 @@ class AbandonedCartResource extends Resource
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('last_activity_at')
                     ->label('Última actividad')
-                    ->dateTime('d/m/Y H:i')
+                    ->dateTime('d/m/Y H:i', BookingCalendar::timezone())
                     ->sortable(),
                 Tables\Columns\TextColumn::make('last_reminder_at')
                     ->label('Último recordatorio')
-                    ->dateTime('d/m/Y H:i')
+                    ->dateTime('d/m/Y H:i', BookingCalendar::timezone())
                     ->placeholder('—')
                     ->toggleable(),
             ])
@@ -485,11 +494,22 @@ class AbandonedCartResource extends Resource
                         return;
                     }
 
+                    $record->refresh(); // que la pantalla muestre ya "Convertido"
+
                     $done
                         ? \Filament\Notifications\Notification::make()->success()->title('Carrito marcado como vendido')->body('No se creó ninguna reserva ni cobro.')->send()
                         : \Filament\Notifications\Notification::make()->warning()->title('Este carrito ya estaba convertido')->body('No cambiamos nada.')->send();
                 }),
         ];
+    }
+
+    private static function linkedBookingsHtml(AbandonedCart $cart): ?HtmlString
+    {
+        $ids = array_filter([$cart->booking_id, ...array_values($cart->convertedRows())]);
+        $links = Booking::query()->whereIn('id', $ids)->orderBy('id')->get()
+            ->map(fn (Booking $b): string => '<a class="text-primary-600 underline" href="'.e(BookingResource::getUrl('edit', ['record' => $b])).'">'.e($b->reference).'</a>');
+
+        return $links->isEmpty() ? null : new HtmlString($links->implode('<br>'));
     }
 
     /** @return array<int|string, string> */

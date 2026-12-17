@@ -48,6 +48,7 @@ return [
     'balance_page_heading' => 'Pay the balance of your booking',
     'balance_booking_label' => 'Booking',
     'balance_paid_label' => 'Already paid',
+    'difference_due_label' => 'Difference to pay',
     'balance_due_label' => 'Balance to pay',
     'balance_deadline_label' => 'Pay before',
     'balance_changed' => 'The amount of this booking changed or it was already paid. If you need a new payment link, contact us.',
