@@ -5,6 +5,8 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\AbandonedCartResource\Pages;
 use App\Mail\AbandonedCartReminder;
 use App\Models\AbandonedCart;
+use App\Models\Booking;
+use App\Services\AbandonedCartConversionService;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -156,6 +158,25 @@ class AbandonedCartResource extends Resource
                         TextEntry::make('last_activity_at')->label('Última actividad')->dateTime('d/m/Y H:i'),
                         TextEntry::make('last_reminder_at')->label('Último recordatorio')->dateTime('d/m/Y H:i')->placeholder('—'),
                         TextEntry::make('converted_at')->label('Convertido el')->dateTime('d/m/Y H:i')->placeholder('—'),
+                        TextEntry::make('converted_via')
+                            ->label('Cómo se cerró')
+                            ->visible(fn (AbandonedCart $record) => AbandonedCart::hasConversionColumns() && $record->isConverted())
+                            ->formatStateUsing(fn (?string $state) => match ($state) {
+                                'panel' => 'Se convirtió en reserva desde el panel',
+                                'manual_sale' => 'Marcado como vendido a mano',
+                                default => 'Por la web (el cliente compró)',
+                            })
+                            ->placeholder('—'),
+                        TextEntry::make('booking.reference')
+                            ->label('Reserva enlazada')
+                            ->visible(fn () => AbandonedCart::hasConversionColumns())
+                            ->url(fn (AbandonedCart $record): ?string => $record->booking ? BookingResource::getUrl('edit', ['record' => $record->booking]) : null)
+                            ->color('primary')
+                            ->placeholder('—'),
+                        TextEntry::make('tours_with_booking')
+                            ->label('Tours con reserva')
+                            ->visible(fn () => AbandonedCart::hasConversionColumns())
+                            ->state(fn (AbandonedCart $record): string => count($record->convertedRows()).' de '.count($record->rows())),
                     ]),
 
                 InfolistSection::make('Tours en el carrito')
@@ -179,7 +200,8 @@ class AbandonedCartResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with('customer:id,name,email,phone'))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with('customer:id,name,email,phone')
+                ->when(AbandonedCart::hasConversionColumns(), fn (Builder $q) => $q->with('booking:id,reference')))
             ->defaultSort('last_activity_at', 'desc')
             ->columns([
                 Tables\Columns\TextColumn::make('name')
@@ -334,12 +356,13 @@ class AbandonedCartResource extends Resource
                     ->url(fn (AbandonedCart $r) => $r->tel_url)
                     ->visible(fn (AbandonedCart $r) => filled($r->tel_url)),
                 Tables\Actions\ViewAction::make(),
+                ...static::conversionActions(Tables\Actions\Action::class),
                 Tables\Actions\Action::make('resend')
                     ->label('Reenviar recordatorio')
                     ->icon('heroicon-o-paper-airplane')
                     ->color('warning')
                     ->requiresConfirmation()
-                    ->visible(fn (AbandonedCart $r) => $r->isRecoverable())
+                    ->visible(fn (AbandonedCart $r) => $r->isRecoverable() && ! static::hasStartedConversion($r))
                     ->action(function (AbandonedCart $r) {
                         $next = min($r->reminders_sent + 1, 2);
                         Mail::to($r->email)->send(new AbandonedCartReminder($r, $next));
@@ -359,6 +382,140 @@ class AbandonedCartResource extends Resource
                     Tables\Actions\DeleteBulkAction::make(),
                 ]),
             ]);
+    }
+
+    /** ¿Ya se convirtió algún tour de este carrito? Entonces no se le mandan más recordatorios. */
+    public static function hasStartedConversion(AbandonedCart $cart): bool
+    {
+        return AbandonedCart::hasConversionColumns() && $cart->convertedRows() !== [];
+    }
+
+    /** Pantalla "Nueva reserva" con los datos de ese tour del carrito. Solo lleva ids: todo se lee del servidor. */
+    public static function convertUrl(AbandonedCart $cart, ?string $rowKey): ?string
+    {
+        if ($rowKey === null || $rowKey === '') {
+            return null;
+        }
+
+        return BookingResource::getUrl('create', ['cart' => $cart->getKey(), 'row' => $rowKey]);
+    }
+
+    /**
+     * "Convertir en reserva", "Ver reserva" y "Marcar como vendido": las mismas en la tabla y en la vista.
+     *
+     * @param  class-string<\Filament\Actions\Action|Tables\Actions\Action>  $actionClass
+     * @return list<\Filament\Actions\Action|Tables\Actions\Action>
+     */
+    public static function conversionActions(string $actionClass): array
+    {
+        $open = fn (AbandonedCart $r): bool => AbandonedCart::hasConversionColumns() && ! $r->isConverted();
+
+        return [
+            // Un solo tour pendiente: va directo al formulario.
+            $actionClass::make('convert')
+                ->label('Convertir en reserva')
+                ->icon('heroicon-o-ticket')
+                ->color('primary')
+                ->visible(fn (AbandonedCart $record): bool => $open($record) && count($record->pendingRows()) === 1)
+                ->url(fn (AbandonedCart $record): ?string => static::convertUrl($record, array_key_first($record->pendingRows()))),
+
+            // Varios tours: se elige cuál (se convierten de a uno; el carrito sigue activo hasta terminar).
+            $actionClass::make('convertPick')
+                ->label('Convertir en reserva')
+                ->icon('heroicon-o-ticket')
+                ->color('primary')
+                ->visible(fn (AbandonedCart $record): bool => $open($record) && count($record->pendingRows()) > 1)
+                ->modalHeading('¿Qué tour quieres convertir en reserva?')
+                ->modalDescription('Este carrito tiene varios tours. Se convierten de uno en uno: el carrito sigue activo hasta que todos tengan su reserva.')
+                ->modalSubmitActionLabel('Abrir la reserva')
+                ->form(fn (AbandonedCart $record): array => [
+                    Forms\Components\Select::make('row')
+                        ->label('Tour del carrito')
+                        ->options(collect($record->pendingRows())->map(fn (array $i): string => ($i['title_snapshot'] ?? 'Tour')
+                            .(! empty($i['travel_date']) ? ' · '.Carbon::parse($i['travel_date'])->format('d/m/Y') : '')
+                            .' · '.((int) ($i['adults'] ?? 0) + (int) ($i['children'] ?? 0)).' persona(s)')->all())
+                        ->required()
+                        ->native(false),
+                ])
+                ->action(function (array $data, AbandonedCart $record, $livewire): void {
+                    try {
+                        app(AbandonedCartConversionService::class)->assertConvertible($record, (string) ($data['row'] ?? ''));
+                    } catch (\App\Exceptions\CartConversionException $e) {
+                        \Filament\Notifications\Notification::make()->warning()->title('No se puede convertir')->body($e->getMessage())->send();
+
+                        return;
+                    }
+
+                    $livewire->redirect(static::convertUrl($record, (string) $data['row']));
+                }),
+
+            // Carrito ya cerrado con una reserva enlazada.
+            $actionClass::make('viewBooking')
+                ->label('Ver reserva')
+                ->icon('heroicon-o-arrow-top-right-on-square')
+                ->color('success')
+                ->visible(fn (AbandonedCart $record): bool => AbandonedCart::hasConversionColumns() && $record->booking !== null)
+                ->url(fn (AbandonedCart $record): ?string => $record->booking ? BookingResource::getUrl('edit', ['record' => $record->booking]) : null),
+
+            // Venta cerrada por otra vía (WhatsApp, oficina...): cierra el carrito sin crear reserva ni cobro.
+            $actionClass::make('markSold')
+                ->label('Marcar como vendido')
+                ->icon('heroicon-o-check-badge')
+                ->color('success')
+                ->visible(fn (AbandonedCart $record): bool => ! $record->isConverted())
+                ->requiresConfirmation()
+                ->modalHeading('Marcar este carrito como vendido')
+                ->modalDescription('Úsalo cuando el cliente ya compró por otro medio (WhatsApp, oficina...). El carrito se cierra y deja de recibir recordatorios. NO se crea ninguna reserva ni ningún cobro.')
+                ->modalSubmitActionLabel('Sí, marcar como vendido')
+                ->form([
+                    Forms\Components\Select::make('booking_id')
+                        ->label('Reserva que ya existe (opcional)')
+                        ->helperText('Si ya cargaste la reserva, búscala por referencia, nombre o correo para enlazarla. Si no, déjalo vacío.')
+                        ->searchable()
+                        ->getSearchResultsUsing(fn (string $search): array => static::searchBookings($search))
+                        ->getOptionLabelUsing(fn ($value): ?string => ($b = Booking::query()->find($value)) ? static::bookingLabel($b) : null),
+                ])
+                ->action(function (array $data, AbandonedCart $record): void {
+                    try {
+                        $done = app(AbandonedCartConversionService::class)
+                            ->markSold($record->getKey(), filled($data['booking_id'] ?? null) ? (int) $data['booking_id'] : null);
+                    } catch (\App\Exceptions\CartConversionException $e) {
+                        \Filament\Notifications\Notification::make()->danger()->title('No se pudo marcar')->body($e->getMessage())->send();
+
+                        return;
+                    }
+
+                    $done
+                        ? \Filament\Notifications\Notification::make()->success()->title('Carrito marcado como vendido')->body('No se creó ninguna reserva ni cobro.')->send()
+                        : \Filament\Notifications\Notification::make()->warning()->title('Este carrito ya estaba convertido')->body('No cambiamos nada.')->send();
+                }),
+        ];
+    }
+
+    /** @return array<int|string, string> */
+    public static function searchBookings(string $search): array
+    {
+        $term = trim(str_replace(['%', '_'], ['\%', '\_'], $search));
+
+        if (mb_strlen($term) < 2) {
+            return [];
+        }
+
+        return Booking::query()
+            ->where(fn (Builder $q) => $q
+                ->where('reference', 'like', "%{$term}%")
+                ->orWhere('customer_name', 'like', "%{$term}%")
+                ->orWhere('customer_email', 'like', "%{$term}%"))
+            ->latest('id')
+            ->limit(30)
+            ->get()
+            ->mapWithKeys(fn (Booking $b): array => [$b->id => static::bookingLabel($b)])
+            ->all();
+    }
+
+    public static function bookingLabel(Booking $b): string
+    {
+        return $b->reference.' · '.$b->customer_name.' · '.($b->travel_date?->format('d/m/Y') ?? 'sin fecha');
     }
 
     public static function getPages(): array

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class AbandonedCart extends Model
@@ -18,6 +19,7 @@ class AbandonedCart extends Model
         'last_activity_at' => 'datetime',
         'last_reminder_at' => 'datetime',
         'converted_at' => 'datetime',
+        'converted_rows' => 'array',
     ];
 
     protected static function booted(): void
@@ -35,6 +37,70 @@ class AbandonedCart extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    public function booking(): BelongsTo
+    {
+        return $this->belongsTo(Booking::class);
+    }
+
+    /** ¿Ya corrió la migración de conversión (booking_id / converted_rows / converted_via)? */
+    public static function hasConversionColumns(): bool
+    {
+        static $has = null;
+
+        // Solo `true` es estable: un `false` se reevalúa (tests / migración en caliente).
+        if ($has !== true) {
+            $has = Schema::hasColumn('abandoned_carts', 'converted_rows');
+        }
+
+        return $has;
+    }
+
+    /** Identificador estable de un tour dentro del carrito (el row_id del carrito web, o uno derivado). */
+    public static function rowKey(array $item): string
+    {
+        return (string) ($item['row_id']
+            ?? md5(($item['tour_id'] ?? '').'|'.($item['travel_date'] ?? '').'|'.($item['departure_slot'] ?? '')));
+    }
+
+    /**
+     * Tours del carrito [row_id => ítem].
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function rows(): array
+    {
+        $rows = [];
+
+        foreach ((array) ($this->items ?? []) as $item) {
+            if (is_array($item)) {
+                $rows[self::rowKey($item)] = $item;
+            }
+        }
+
+        return $rows;
+    }
+
+    /** @return array<string, int|null> row_id => id de la reserva */
+    public function convertedRows(): array
+    {
+        return is_array($this->converted_rows ?? null) ? $this->converted_rows : [];
+    }
+
+    /**
+     * Tours del carrito que todavía no tienen reserva.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function pendingRows(): array
+    {
+        return array_diff_key($this->rows(), $this->convertedRows());
+    }
+
+    public function isConverted(): bool
+    {
+        return $this->status === 'converted';
     }
 
     public function getItemsCountAttribute(): int

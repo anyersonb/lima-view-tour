@@ -34,6 +34,10 @@ class ViewAbandonedCart extends ViewRecord
                 ->icon('heroicon-o-envelope')
                 ->url($record->mailto_url)
                 ->visible(filled($record->mailto_url)),
+            ...array_map(
+                fn (Actions\Action $action) => $action->record($record),
+                AbandonedCartResource::conversionActions(Actions\Action::class),
+            ),
         ];
     }
 }

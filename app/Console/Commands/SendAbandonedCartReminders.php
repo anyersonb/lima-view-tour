@@ -44,6 +44,8 @@ class SendAbandonedCartReminders extends Command
         // 2) Carritos con recordatorio pendiente
         $carts = AbandonedCart::where('status', 'active')
             ->whereNotNull('email')
+            // Un carrito del que el equipo ya convirtió algún tour en reserva no recibe más recordatorios.
+            ->when(AbandonedCart::hasConversionColumns(), fn ($q) => $q->whereNull('converted_rows'))
             ->where('reminders_sent', '<', $maxReminders)
             ->where('last_activity_at', '>', $expireThreshold)
             ->where(function ($q) use ($firstThreshold, $secondThreshold) {
