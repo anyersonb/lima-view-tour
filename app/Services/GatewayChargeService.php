@@ -65,7 +65,7 @@ class GatewayChargeService
 
         if ($attempt && $attempt->kind === 'checkout') {
             // El cobro sigue en curso en otra petición (o acaba de morir): lo cierra ella o el cron.
-            if ($attempt->status === PaymentAttempt::STARTED && $attempt->created_at?->gt(now()->subMinutes(CulqiReconciliationService::IN_FLIGHT_MINUTES))) {
+            if ($attempt->inFlight()) {
                 return 'busy';
             }
 

@@ -1011,9 +1011,15 @@ class CheckoutController extends Controller
             $meta = is_array($attempt?->payload['threeds'] ?? null) ? $attempt->payload['threeds'] : [];
 
             $fresh = ! empty($meta['requested_at']) && Carbon::parse($meta['requested_at'])->gt(now()->subMinutes(CulqiThreeDS::TTL_MINUTES));
-            $mine = $attempt && $attempt->kind === 'checkout' && $attempt->status === PaymentAttempt::AWAITING_3DS
+            $owner = $attempt && $attempt->kind === 'checkout'
                 && hash_equals((string) ($meta['session_hash'] ?? ''), CulqiThreeDS::hash($request->session()->getId()))
                 && hash_equals((string) ($meta['token_hash'] ?? ''), CulqiThreeDS::hash($validated['culqi_token']));
+            $mine = $owner && $attempt->status === PaymentAttempt::AWAITING_3DS;
+
+            // Reenvío de un 3DS que ya se mandó a cobrar: nunca decir "no se te ha cobrado".
+            if ($owner && in_array($attempt->status, [PaymentAttempt::STARTED, PaymentAttempt::UNCERTAIN, PaymentAttempt::CHARGED], true)) {
+                return response()->json(['success' => false, 'code' => 'payment_verifying', 'reference' => $attemptId, 'message' => __('checkout_culqi.verifying', ['reference' => $attemptId])], 202);
+            }
 
             if (! $mine || ! $fresh) {
                 if ($mine) {
@@ -1146,12 +1152,13 @@ class CheckoutController extends Controller
 
             $charge = $this->payment->createCharge($body);
 
-            $chargeId = (string) ($charge['id'] ?? '');
+            // Sin id no hay cargo: null, para que un fallo posterior no se tome como dinero cobrado.
+            $chargeId = ((string) ($charge['id'] ?? '')) ?: null;
             $outcome = $charge['outcome']['type'] ?? null;
 
             // REVIEW sin cargo (Culqi no devuelve id) = el banco pide autenticar (3DS): NO hay cargo. Primer envío: se guarda el intento
             // como "esperando 3DS" y el navegador lanza Culqi3DS. (El registro de error ya lo dejó PaymentService.)
-            if (($charge['action_code'] ?? null) === 'REVIEW' && $chargeId === '' && $c['auth'] === null && $this->awaitThreeDs($request, $attemptId, $c)) {
+            if (($charge['action_code'] ?? null) === 'REVIEW' && $chargeId === null && $c['auth'] === null && $this->awaitThreeDs($request, $attemptId, $c)) {
                 return response()->json([
                     'success' => false,
                     'code' => '3ds_required',
@@ -1162,7 +1169,7 @@ class CheckoutController extends Controller
             }
 
             // Cargo no aprobado (REVIEW sin poder autenticar, o rechazado con HTTP 200/201): no se reserva.
-            if ($chargeId === '' || $outcome !== PaymentService::OUTCOME_OK || ($charge['action_code'] ?? null) === 'REVIEW') {
+            if ($chargeId === null || $outcome !== PaymentService::OUTCOME_OK || ($charge['action_code'] ?? null) === 'REVIEW') {
                 $review = ($charge['action_code'] ?? null) === 'REVIEW';
                 $chargeId = null;
                 $this->closeRejectedAttempt($attemptId);

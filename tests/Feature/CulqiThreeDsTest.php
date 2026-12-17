@@ -154,7 +154,7 @@ class CulqiThreeDsTest extends TestCase
 
         $attemptId = $this->cartFirst()->json('attempt_id');
         $this->cartSecond($attemptId)->assertOk();
-        $this->cartSecond($attemptId)->assertStatus(409);
+        $this->cartSecond($attemptId)->assertStatus(202)->assertJson(['success' => false, 'code' => 'payment_verifying']);
 
         $this->assertCount(2, $this->chargeRequests());
         $this->assertSame(1, Booking::count());
@@ -419,7 +419,7 @@ class CulqiThreeDsTest extends TestCase
         $attemptId = $this->linkFirst($link)->json('attempt_id');
 
         $this->linkSecond($link, $attemptId)->assertOk();
-        $this->linkSecond($link, $attemptId)->assertStatus(409);
+        $this->linkSecond($link, $attemptId)->assertStatus(202)->assertJson(['success' => false, 'code' => 'payment_verifying']);
 
         $this->assertCount(2, $this->chargeRequests());
         $this->assertSame(1, Booking::count());
@@ -549,5 +549,128 @@ class CulqiThreeDsTest extends TestCase
         $this->cartFirst(['culqi_token' => 'tkn_test_otro'])->assertStatus(409);
 
         $this->assertCount(1, $this->chargeRequests(), 'no se puede cobrar dos veces');
+    }
+
+    // ── REVIEW (sin cobro) y falla la base de datos ─────────────
+
+    private function failUpdateTo(string $status): void
+    {
+        $done = false;
+        \Illuminate\Support\Facades\DB::connection()->beforeExecuting(function ($sql, $bindings) use ($status, &$done) {
+            if (! $done && str_starts_with($sql, 'update') && in_array($status, $bindings, true)) {
+                $done = true;
+                throw new \RuntimeException('Lock wait timeout');
+            }
+        });
+    }
+
+    public function test_link_review_with_db_failure_is_never_recorded_as_paid(): void
+    {
+        Mail::fake();
+        $link = $this->link();
+        Http::fake(['api.culqi.com/v2/charges' => Http::response($this->review(), 200)]);
+        $this->failUpdateTo(PaymentAttempt::AWAITING_3DS);
+
+        $this->linkFirst($link)->assertStatus(500)->assertJson(['success' => false]);
+
+        $link->refresh();
+        $this->assertSame('pending', $link->status);
+        $this->assertNull($link->paid_at);
+        $this->assertSame(PaymentAttempt::DECLINED, PaymentAttempt::first()->status);
+    }
+
+    public function test_cart_review_with_db_failure_does_not_lock_or_alert_as_charged(): void
+    {
+        Mail::fake();
+        $this->addTour();
+        Http::fake(['api.culqi.com/v2/charges' => Http::sequence()->push($this->review(), 200)->push($this->approved(), 201)]);
+        $this->failUpdateTo(PaymentAttempt::AWAITING_3DS);
+
+        $this->cartFirst()->assertStatus(500)->assertJson(['success' => false]);
+        Mail::assertNothingOutgoing();
+
+        $this->cartFirst(['culqi_token' => 'tkn_test_otro'])->assertOk()->assertJson(['success' => true]);
+    }
+
+    // ── El 3DS tardó más que el margen de "cobro en curso" ──────
+
+    /** @dataProvider inFlightWatchers */
+    public function test_slow_3ds_does_not_raise_a_false_charge_without_booking_alert(string $via): void
+    {
+        Mail::fake();
+        $this->addTour();
+        $n = 0;
+        $attemptId = null;
+        Http::fake(['api.culqi.com/*' => function (Request $r) use (&$n, &$attemptId, $via) {
+            $made = $this->approved('chr_slow') + ['amount' => 30000, 'metadata' => ['attempt_id' => $attemptId], 'creation_date' => now()->getTimestampMs()];
+            if ($r->method() !== 'POST') {
+                return Http::response(basename((string) parse_url($r->url(), PHP_URL_PATH)) === 'charges' ? ['data' => [$made]] : $made, 200);
+            }
+            if (++$n === 1) {
+                return Http::response($this->review(), 200);
+            }
+            // Culqi ya cobró, pero la respuesta todavía no llegó a nuestra petición.
+            $via === 'webhook'
+                ? app(\App\Services\GatewayChargeService::class)->applyCulqiCharge($made)
+                : app(\App\Services\CulqiReconciliationService::class)->reconcileAll();
+
+            return Http::response($made, 201);
+        }]);
+
+        $attemptId = $this->cartFirst()->assertJson(['code' => '3ds_required'])->json('attempt_id');
+        $this->travel(5)->minutes();
+        $this->cartSecond($attemptId)->assertOk()->assertJson(['success' => true]);
+
+        $this->assertSame(1, Booking::count());
+        Mail::assertNotOutgoing(\App\Mail\PaymentIncidentAdmin::class);
+    }
+
+    public static function inFlightWatchers(): array
+    {
+        return ['webhook' => ['webhook'], 'cron' => ['cron']];
+    }
+
+    public function test_replaying_the_second_submit_never_says_not_charged(): void
+    {
+        Mail::fake();
+        $link = $this->link();
+        Http::fake(['api.culqi.com/v2/charges' => Http::sequence()->push($this->review(), 200)->push($this->approved('chr_replay'), 201)]);
+        $attemptId = $this->linkFirst($link)->json('attempt_id');
+        $this->linkSecond($link, $attemptId)->assertOk();
+
+        $again = $this->linkSecond($link, $attemptId);
+
+        $this->assertNotSame('3ds_invalid', $again->json('code'));
+        $this->assertStringNotContainsString('No se te ha cobrado', (string) $again->json('message'));
+        $this->assertCount(2, $this->chargeRequests());
+    }
+
+    public function test_replaying_the_cart_second_submit_never_says_not_charged(): void
+    {
+        Mail::fake();
+        $this->addTour();
+        Http::fake(['api.culqi.com/v2/charges' => Http::sequence()->push($this->review(), 200)->push($this->approved('chr_replay_c'), 201)]);
+        $attemptId = $this->cartFirst()->json('attempt_id');
+        $this->cartSecond($attemptId)->assertOk();
+
+        $again = $this->cartSecond($attemptId);
+
+        $this->assertNotSame('3ds_invalid', $again->json('code'));
+        $this->assertStringNotContainsString('No se te ha cobrado', (string) $again->json('message'));
+        $this->assertCount(2, $this->chargeRequests());
+    }
+
+    public function test_client_error_log_hides_cards_and_tokens_in_every_field(): void
+    {
+        Log::spy();
+        foreach (['4111111111111111', 'tkn_live_abcdef123456'] as $code) {
+            $this->postJson(route('culqi.client-error'), ['flow' => 'link', 'stage' => 'token', 'code' => $code, 'message' => 'tarjeta 4111 1111 1111 1111 tel 987-654-321'])->assertOk();
+        }
+
+        Log::shouldHaveReceived('error')->twice()->withArgs(function ($event, $context) {
+            $line = json_encode($context);
+
+            return $event === 'culqi.client_error' && ! str_contains($line, '4111') && ! str_contains($line, 'tkn_live') && ! str_contains($line, '987');
+        });
     }
 }

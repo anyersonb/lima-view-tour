@@ -140,6 +140,16 @@ class PaymentAttempt extends Model
             && self::where('attempt_id', $attemptId)->where('status', self::AWAITING_3DS)->update(['status' => self::STARTED, 'updated_at' => now()]) === 1;
     }
 
+    /**
+     * Hay una petición cobrando ahora mismo. Cuenta desde updated_at: con 3DS el cargo sale minutos
+     * después de crear el intento (resumeFromThreeDs lo actualiza).
+     */
+    public function inFlight(): bool
+    {
+        return $this->status === self::STARTED
+            && (bool) ($this->updated_at ?? $this->created_at)?->gt(now()->subMinutes(CulqiReconciliationService::IN_FLIGHT_MINUTES));
+    }
+
     /** Cambia el estado del intento. Nunca lanza: es un registro, no debe tumbar un cobro ya hecho. */
     public static function mark(?string $attemptId, string $status, ?string $chargeId = null, ?string $error = null): void
     {

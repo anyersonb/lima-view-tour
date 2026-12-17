@@ -102,7 +102,7 @@ class CulqiReconciliationService
         $link = $attempt->kind === 'link' ? PaymentLink::find($attempt->payment_link_id) : null;
 
         // La compra de la web no tiene candado: se espera a que su petición termine.
-        if (! $link && $attempt->created_at->gt(now()->subMinutes(self::IN_FLIGHT_MINUTES))) {
+        if (! $link && ($attempt->inFlight() || $attempt->created_at->gt(now()->subMinutes(self::IN_FLIGHT_MINUTES)))) {
             return self::PENDING;
         }
 

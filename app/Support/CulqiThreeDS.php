@@ -139,7 +139,7 @@ final class CulqiThreeDS
         $text = (string) $text;
         $text = preg_replace('/[\w.+-]+@[\w-]+\.[\w.-]+/u', '[email]', $text);
         $text = preg_replace('/\b(?:tkn|chr|crd|ord|ype|cus)_(?:test|live)_\w+/i', '[id]', $text);
-        $text = preg_replace('/\d{6,}/', '#', $text);
+        $text = preg_replace('/\d(?:[ -]?\d){5,}/', '#', $text);
         $text = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $text);
 
         return mb_substr(trim($text), 0, $max);

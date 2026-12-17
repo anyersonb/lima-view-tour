@@ -32,7 +32,7 @@ class CulqiClientErrorController extends Controller
         Log::error('culqi.client_error', [
             'flow' => $data['flow'],
             'stage' => $data['stage'],
-            'code' => $data['code'] ?? null,
+            'code' => isset($data['code']) ? CulqiThreeDS::scrub($data['code']) : null,
             'message' => CulqiThreeDS::scrub($data['message'] ?? null),
             'attempt_id' => $attemptId,
         ]);

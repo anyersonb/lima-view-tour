@@ -707,10 +707,15 @@ class PaymentLinkController extends Controller
             $meta = is_array($attempt?->payload['threeds'] ?? null) ? $attempt->payload['threeds'] : [];
 
             $fresh = ! empty($meta['requested_at']) && Carbon::parse($meta['requested_at'])->gt(now()->subMinutes(CulqiThreeDS::TTL_MINUTES));
-            $mine = $attempt && $attempt->kind === 'link' && (int) $attempt->payment_link_id === (int) $link->id
-                && $attempt->status === PaymentAttempt::AWAITING_3DS
+            $owner = $attempt && $attempt->kind === 'link' && (int) $attempt->payment_link_id === (int) $link->id
                 && hash_equals((string) ($meta['session_hash'] ?? ''), CulqiThreeDS::hash($request->session()->getId()))
                 && hash_equals((string) ($meta['token_hash'] ?? ''), CulqiThreeDS::hash($validated['culqi_token']));
+            $mine = $owner && $attempt->status === PaymentAttempt::AWAITING_3DS;
+
+            // Reenvío de un 3DS que ya se mandó a cobrar: nunca decir "no se te ha cobrado".
+            if ($owner && in_array($attempt->status, [PaymentAttempt::STARTED, PaymentAttempt::UNCERTAIN, PaymentAttempt::CHARGED], true)) {
+                return response()->json(['success' => false, 'code' => 'payment_verifying', 'reference' => $attemptId, 'message' => __('payment_links.verifying')], 202);
+            }
 
             if (! $mine || ! $fresh) {
                 if ($mine) {
@@ -838,14 +843,15 @@ class PaymentLinkController extends Controller
 
             $charge = $this->culqi->createCharge($body);
 
-            $chargeId = (string) ($charge['id'] ?? '');
+            // Sin id no hay cargo: null, para que un fallo posterior no se tome como dinero cobrado.
+            $chargeId = ((string) ($charge['id'] ?? '')) ?: null;
             $outcome = $charge['outcome']['type'] ?? null;
             $review = ($charge['action_code'] ?? null) === 'REVIEW';
 
             // REVIEW = el banco pide autenticar (3DS): NO hay cargo. Se guarda el intento como "esperando
             // 3DS" y el link vuelve a "pendiente" (no hay nada cobrado ni por conciliar); el segundo envío
             // lo vuelve a reservar con el mismo importe. (El registro de error ya lo dejó PaymentService.)
-            if ($review && $chargeId === '' && $c['auth'] === null && PaymentAttempt::awaitThreeDs($attemptId, [
+            if ($review && $chargeId === null && $c['auth'] === null && PaymentAttempt::awaitThreeDs($attemptId, [
                 'token_hash' => CulqiThreeDS::hash($c['token']),
                 'session_hash' => CulqiThreeDS::hash($request->session()->getId()),
                 'device_id' => $c['device_id'],
@@ -862,7 +868,7 @@ class PaymentLinkController extends Controller
             }
 
             // Cargo no aprobado (REVIEW sin poder autenticar, o rechazado con HTTP 200/201).
-            if ($chargeId === '' || $outcome !== PaymentService::OUTCOME_OK || $review) {
+            if ($chargeId === null || $outcome !== PaymentService::OUTCOME_OK || $review) {
                 $chargeId = null;
                 $this->reopenAfterRejection($link, $attemptId);
 
