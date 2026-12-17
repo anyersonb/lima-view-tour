@@ -172,6 +172,31 @@ class PaidBookingPriceIncreaseTest extends TestCase
         $this->assertEquals(100.00, (float) $b->fresh()->balance_due, 'No se cobra el total entero por un dato antiguo.');
     }
 
+    public function test_going_down_and_back_up_never_charges_money_the_customer_already_paid(): void
+    {
+        Mail::fake();
+        $b = $this->paid(); // pagó 200
+
+        $this->edit($b, ['adults' => 1, 'total_price' => '100.00']);
+        $this->edit($b->fresh(), ['adults' => 2, 'total_price' => '200.00'])
+            ->assertNotified('El cliente ya tenía pagado este total');
+
+        $b = $b->fresh();
+        $this->assertSame('paid', $b->payment_status);
+        $this->assertEquals(0.00, (float) $b->balance_due);
+        $this->assertNull($b->price_increase_at);
+
+        // Baja a 100 (100 a favor) y sube a 300: solo debe 100, no 200.
+        $this->edit($b, ['adults' => 1, 'total_price' => '100.00']);
+        $this->edit($b->fresh(), ['adults' => 3, 'total_price' => '300.00'])
+            ->assertNotified('Falta cobrar US$100.00 de esta reserva');
+
+        $b = $b->fresh();
+        $this->assertSame('partial', $b->payment_status);
+        $this->assertEquals(100.00, (float) $b->balance_due);
+        $this->assertEquals(200.00, (float) $b->amount_paid);
+    }
+
     // ── Cron, correos y seguimiento ────────────────────────────────────────
 
     public function test_no_cron_cancels_reminds_or_flags_a_paid_booking_that_went_up(): void

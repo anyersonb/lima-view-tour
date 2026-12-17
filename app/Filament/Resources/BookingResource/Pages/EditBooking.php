@@ -196,6 +196,21 @@ class EditBooking extends EditRecord
 
         if ($current->payment_status === 'paid' || $balance <= 0) {
             if ($delta > 0) {
+                // Dinero que el cliente ya tenía a favor (el total bajó antes por debajo de lo cobrado): cubre
+                // primero la subida. Sin esto, bajar y volver a subir le cobraría dos veces lo mismo.
+                $credit = max(0, PaymentPlan::toCents($current->amount_paid) - PaymentPlan::toCents($current->total_price));
+                $used = min($credit, $delta);
+                $delta -= $used;
+
+                if ($delta === 0) {
+                    Notification::make()->warning()->persistent()
+                        ->title('El cliente ya tenía pagado este total')
+                        ->body('La reserva sigue Pagada: usamos '.$usd($used).' que el cliente tenía a favor. Si ya le habías devuelto ese dinero, cóbraselo aparte.')
+                        ->send();
+
+                    return $data;
+                }
+
                 if (! Booking::hasPriceIncreaseColumn()) {
                     Notification::make()->warning()->persistent()
                         ->title('El total subió, pero no pudimos registrar la diferencia')
@@ -211,7 +226,7 @@ class EditBooking extends EditRecord
 
                 Notification::make()->warning()->persistent()
                     ->title('Falta cobrar '.$usd($delta).' de esta reserva')
-                    ->body('La reserva ya estaba pagada y el total subió. Quedó registrada la diferencia por cobrar. No le enviamos nada al cliente: cuando quieras cobrársela, usa "Link de pago" en la lista de reservas.')
+                    ->body('La reserva ya estaba pagada y el total subió. Quedó registrada la diferencia por cobrar.'.($used > 0 ? ' Ya descontamos '.$usd($used).' que tenía a favor; si se los habías devuelto, cóbralos aparte.' : '').' No le enviamos nada al cliente: cuando quieras cobrársela, usa "Link de pago" en la lista de reservas.')
                     ->send();
 
                 return $data;
