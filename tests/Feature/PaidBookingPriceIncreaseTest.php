@@ -423,23 +423,86 @@ class PaidBookingPriceIncreaseTest extends TestCase
 
     // ── Con un adelanto del 50 % o un link de saldo ya abierto ─────────────
 
-    public function test_editing_the_total_of_a_real_deposit_does_not_move_its_agreed_balance_but_warns(): void
+    public function test_the_balance_of_a_deposit_follows_the_total_and_the_old_link_stops_working(): void
     {
+        Mail::fake();
         $b = $this->deposit();
         $link = $this->service()->createLink($b, null, false);
 
-        $this->edit($b, ['adults' => 3, 'total_price' => '300.00'])->assertNotified('Cambiaste el total, pero el saldo pendiente sigue igual');
+        $this->edit($b, ['adults' => 3, 'total_price' => '300.00'])->assertNotified('Ahora falta cobrar US$200.00');
 
         $b = $b->fresh();
         $this->assertSame('partial', $b->payment_status);
-        $this->assertEquals(100.00, (float) $b->balance_due, 'El saldo acordado no se mueve solo (decisión anterior).');
-        $this->assertEquals(100.00, (float) $b->amount_paid);
-        $this->assertNull($b->price_increase_at, 'Sigue siendo un adelanto: no se marca como diferencia.');
-        $this->assertFalse($b->isPriceIncreaseDue());
-        $this->assertTrue($link->fresh()->balanceIsPayable(), 'Su link de saldo sigue valiendo.');
+        $this->assertEquals(200.00, (float) $b->balance_due);
+        $this->assertEquals(100.00, (float) $b->amount_paid, 'Lo cobrado no cambia.');
+        $this->assertNull($b->price_increase_at, 'Sigue siendo un adelanto: conserva su recordatorio automático.');
+        $this->assertFalse($link->fresh()->balanceIsPayable(), 'El link con el saldo anterior ya no cobra.');
+        Mail::assertNothingSent();
 
-        $this->assertTrue($this->service()->settle($b, 'culqi', 'chr_bal', 100.00));
+        $new = $this->service()->createLink($b, null, false);
+        $this->assertEquals(200.00, (float) $new->amount);
+        $this->assertTrue($this->service()->settle($b, 'culqi', 'chr_bal', 200.00, $new));
         $this->assertSame('paid', $b->fresh()->payment_status);
+        $this->assertEquals(300.00, (float) $b->fresh()->amount_paid);
+    }
+
+    public function test_saving_a_deposit_twice_moves_the_balance_only_once_and_back_down_restores_it(): void
+    {
+        $b = $this->deposit();
+        $this->admin();
+        $form = Livewire::test(EditBooking::class, ['record' => $b->getRouteKey()])
+            ->fillForm(['total_price' => '300.00'])->call('save')->call('save');
+        $this->assertEquals(200.00, (float) $b->fresh()->balance_due);
+
+        $form->fillForm(['total_price' => '200.00'])->call('save');
+        $this->assertSame('partial', $b->fresh()->payment_status);
+        $this->assertEquals(100.00, (float) $b->fresh()->balance_due);
+        $this->assertEquals(100.00, (float) $b->fresh()->amount_paid);
+    }
+
+    public function test_a_deposit_with_a_coupon_keeps_its_discount_when_the_total_changes(): void
+    {
+        // Total bruto 200, cupón 20: pagó 90 y debe 90.
+        $b = $this->deposit(['amount_paid' => 90, 'balance_due' => 90]);
+        $this->edit($b, ['total_price' => '300.00']);
+        $this->assertEquals(190.00, (float) $b->fresh()->balance_due);
+    }
+
+    public function test_lowering_a_deposit_to_or_below_what_was_paid_closes_it_without_inventing_money(): void
+    {
+        $exact = $this->deposit();
+        $this->edit($exact, ['total_price' => '100.00'])->assertNotified('La reserva quedó pagada');
+        $this->assertSame('paid', $exact->fresh()->payment_status);
+        $this->assertEquals(0.00, (float) $exact->fresh()->balance_due);
+
+        $below = $this->deposit(['payment_reference' => 'chr_deposit_2']);
+        $this->edit($below, ['total_price' => '80.00'])->assertNotified('Al cliente le corresponden US$20.00 a favor');
+        $this->assertSame('paid', $below->fresh()->payment_status);
+        $this->assertEquals(100.00, (float) $below->fresh()->amount_paid);
+
+        // Si vuelve a subir, primero se usa lo que tenía a favor.
+        $this->edit($below->fresh(), ['total_price' => '200.00']);
+        $this->assertEquals(100.00, (float) $below->fresh()->balance_due);
+    }
+
+    public function test_the_total_of_a_deposit_is_not_changed_while_its_balance_is_being_charged(): void
+    {
+        $b = $this->deposit();
+        $this->service()->createLink($b, null, false)->forceFill(['status' => PaymentLink::VERIFYING])->save();
+
+        $this->edit($b, ['total_price' => '300.00'])->assertNotified('No se guardó: hay un cobro en curso de esta reserva');
+        $this->assertEquals(200.00, (float) $b->fresh()->total_price);
+        $this->assertEquals(100.00, (float) $b->fresh()->balance_due);
+    }
+
+    public function test_the_confirmation_only_says_50_percent_while_the_deposit_is_really_half(): void
+    {
+        $this->assertStringContainsString('Adelanto 50%', (new BookingConfirmed(collect([$this->deposit()]), 'ana@example.com'))->render());
+
+        $raised = $this->deposit(['total_price' => 300, 'balance_due' => 200]);
+        $html = (new BookingConfirmed(collect([$raised]), 'ana@example.com'))->render();
+        $this->assertStringContainsString('Adelanto', $html);
+        $this->assertStringNotContainsString('Adelanto 50%', $html);
     }
 
     public function test_a_deposit_that_finished_paying_and_then_goes_up_is_a_difference_not_a_deposit(): void

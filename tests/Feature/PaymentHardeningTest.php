@@ -258,7 +258,7 @@ class PaymentHardeningTest extends TestCase
         $this->assertSame('paid', $b->fresh()->payment_status);
     }
 
-    public function test_the_checkout_coupon_is_kept_and_partial_or_unrelated_edits_are_not_touched(): void
+    public function test_the_checkout_coupon_is_kept_the_deposit_balance_follows_and_unrelated_edits_change_nothing(): void
     {
         // Checkout con cupón: total bruto 200, por cobrar 180.
         $coupon = $this->booking(['balance_due' => 180]);
@@ -273,7 +273,8 @@ class PaymentHardeningTest extends TestCase
         $partial = $this->booking(['payment_status' => 'partial', 'status' => 'confirmed', 'payment_plan' => 'deposit', 'payment_method' => 'culqi',
             'payment_reference' => 'chr_d', 'amount_paid' => 100, 'balance_due' => 100]);
         $this->editForm($partial)->set('data.total_price', 300)->call('save');
-        $this->assertEquals(100.0, (float) $partial->fresh()->balance_due);
+        $this->assertEquals(200.0, (float) $partial->fresh()->balance_due);
+        $this->assertEquals(100.0, (float) $partial->fresh()->amount_paid);
     }
 
     /** T16 + Poc2: formulario abierto antes del pago. */

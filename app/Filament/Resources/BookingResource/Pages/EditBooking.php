@@ -111,8 +111,7 @@ class EditBooking extends EditRecord
     /**
      * Reserva pendiente con saldo guardado ("pagar después"): si el total cambia, lo que cobra su link
      * cambia lo mismo. La diferencia entre total y saldo era el cupón del checkout (allí el total queda
-     * bruto y el saldo neto): se conserva como importe fijo. Las `partial` no se tocan: su saldo es un
-     * acuerdo con el cliente sobre un adelanto ya cobrado.
+     * bruto y el saldo neto): se conserva como importe fijo. Las `partial` las resuelve syncPaidTotal().
      */
     private function syncPendingBalance(array $data, Booking $current): array
     {
@@ -153,7 +152,8 @@ class EditBooking extends EditRecord
      *  - El total BAJA: no se devuelve nada solo ni se toca amount_paid; se avisa cuánto le corresponde al
      *    cliente. Si ya había una diferencia sin cobrar, esa diferencia baja (o se cierra) primero.
      *
-     * Un adelanto del 50 % con saldo abierto NO se toca (solo se avisa): su saldo es un acuerdo con el cliente.
+     * Un adelanto con saldo abierto: el saldo sube o baja lo mismo que el total (decisión del 17-dic) y sigue
+     * siendo un adelanto, sin price_increase_at, para que conserve su recordatorio automático.
      * Solo si el operador no cambió a mano el estado del pago en este mismo guardado. El saldo se mueve por la
      * DIFERENCIA de total (nuevo - anterior): así sirve igual con cupón, con adelanto del 50 % y con importes
      * antiguos sin amount_paid.
@@ -189,17 +189,6 @@ class EditBooking extends EditRecord
 
         $usd = fn (int $cents): string => 'US$'.number_format(PaymentPlan::fromCents(abs($cents)), 2);
         $balance = PaymentPlan::toCents($current->balance_due);
-
-        // Adelanto del 50 % con saldo abierto: el saldo es lo acordado con el cliente al cobrar el adelanto y
-        // NO se mueve solo (decisión anterior, ver syncPendingBalance). Solo se avisa, para que no pase en silencio.
-        if ($current->payment_status === 'partial' && $balance > 0 && ($current->getAttributes()['price_increase_at'] ?? null) === null) {
-            Notification::make()->warning()->persistent()
-                ->title('Cambiaste el total, pero el saldo pendiente sigue igual')
-                ->body('Esta reserva pagó un adelanto y su saldo es '.$usd($balance).' (lo acordado con el cliente). No lo cambiamos solos. Si el cliente debe pagar una cantidad distinta, cóbrala aparte o consúltalo con el equipo.')
-                ->send();
-
-            return $data;
-        }
 
         $this->guardAgainstChargeInFlight($current);
 
@@ -249,7 +238,7 @@ class EditBooking extends EditRecord
             return $data;
         }
 
-        // Con una diferencia anterior sin cobrar: el saldo se mueve lo mismo que el total.
+        // Con saldo abierto (adelanto o diferencia anterior sin cobrar): el saldo se mueve lo mismo que el total.
         $newBalance = $balance + $delta;
 
         if ($newBalance > 0) {

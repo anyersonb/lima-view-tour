@@ -23,6 +23,8 @@
     $isDeposit  = ($first?->payment_status === 'partial') && ! $isIncrease;
     $amountPaid = (float) $bookings->sum('amount_paid');
     $balanceDue = (float) $bookings->sum('balance_due');
+    // Si el total cambió después del adelanto, lo cobrado ya no es la mitad: no se dice "50%".
+    $isHalf     = abs($amountPaid - $balanceDue) < 0.05;
     $balanceBy  = $first?->balance_due_at
         ? \Carbon\Carbon::parse($first->balance_due_at)->setTimezone(\App\Support\BookingCalendar::timezone())->locale(in_array($locale, ['en', 'pt'], true) ? $locale : 'es')->isoFormat('D MMM YYYY, HH:mm')
         : null;
@@ -88,7 +90,7 @@
                 </td>
                 <td align="right" style="padding:15px 18px;">
                     <span style="display:inline-block;background:{{ $payingNow ? '#e9922a' : '#557' }};background-color:#e9922a;color:#fff;border-radius:999px;padding:8px 13px;font-weight:bold;font-size:12px;white-space:nowrap;">
-                        {{ $isDeposit ? $L('Adelanto 50%', '50% deposit', 'Sinal 50%') : ($payingNow ? $L('Pagado', 'Paid', 'Pago') : $L('Pendiente', 'Pending', 'Pendente')) }} · {{ $cur }}{{ number_format(($isDeposit || $isIncrease) ? $amountPaid : $grandTotal, 2) }}
+                        {{ $isDeposit ? ($isHalf ? $L('Adelanto 50%', '50% deposit', 'Sinal 50%') : $L('Adelanto', 'Deposit', 'Sinal')) : ($payingNow ? $L('Pagado', 'Paid', 'Pago') : $L('Pendiente', 'Pending', 'Pendente')) }} · {{ $cur }}{{ number_format(($isDeposit || $isIncrease) ? $amountPaid : $grandTotal, 2) }}
                     </span>
                 </td>
             </tr>

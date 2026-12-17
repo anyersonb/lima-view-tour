@@ -44,7 +44,7 @@
                 <td style="padding:15px 18px;color:#fff;font-size:17px;font-weight:bold;">Nueva reserva recibida</td>
                 <td align="right" style="padding:15px 18px;">
                     <span style="display:inline-block;background:#e9922a;color:#fff;border-radius:999px;padding:8px 13px;font-weight:bold;font-size:12px;white-space:nowrap;">
-                        {{ $isDeposit ? 'Adelanto 50% · ' . $cur . number_format($amountPaid, 2) . ' (saldo ' . $cur . number_format($balanceDue, 2) . ')' : ($payingNow ? 'Pagado · ' . $cur . number_format($grandTotal, 2) : 'Acción requerida') }}
+                        {{ $isDeposit ? (abs($amountPaid - $balanceDue) < 0.05 ? 'Adelanto 50% · ' : 'Adelanto · ') . $cur . number_format($amountPaid, 2) . ' (saldo ' . $cur . number_format($balanceDue, 2) . ')' : ($payingNow ? 'Pagado · ' . $cur . number_format($grandTotal, 2) : 'Acción requerida') }}
                     </span>
                 </td>
             </tr>
