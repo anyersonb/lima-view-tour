@@ -150,7 +150,7 @@ final class TourFichaData
         }
         $lang = TourListing::languageLabel($tour->language, $locale) ?: trim((string) $tour->language);
         if ($lang !== '') {
-            $fallback[] = ['label' => $lang, 'detail' => trim((string) $tour->group_type) ?: null, 'target' => 'reserva'];
+            $fallback[] = ['label' => $lang, 'detail' => TourListing::groupTypeLabel($tour->group_type, $locale), 'target' => 'reserva'];
         }
 
         return array_map(fn (array $f) => $f + ['anchor' => self::ANCHORS[$f['target']]], array_slice($fallback, 0, 3));

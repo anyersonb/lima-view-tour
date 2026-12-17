@@ -192,4 +192,33 @@ class TourListing
             ? ['slug' => $slug, 'label' => __('ui.modality_'.str_replace('-', '_', $slug), [], $locale ?? app()->getLocale())]
             : null;
     }
+
+    /**
+     * Group type as shown to the visitor on the tour page. The panel has a single
+     * field (written in Spanish) for the three languages: Portuguese gets its own
+     * wording for the values we recognize; anything else is shown as written.
+     */
+    public static function groupTypeLabel(?string $raw, ?string $locale = null): ?string
+    {
+        $original = trim((string) $raw);
+
+        if ($original === '') {
+            return null;
+        }
+
+        if (($locale ?? app()->getLocale()) !== 'pt') {
+            return $original;
+        }
+
+        if (preg_match('/^min(?:imo)?\.?\s*(?:de\s*)?0*(\d+)\s*(?:personas?|pax)\.?$/', self::ascii($original), $m)) {
+            return 'Mín. '.$m[1].((int) $m[1] === 1 ? ' pessoa' : ' pessoas');
+        }
+
+        return match (self::modality($original)['slug'] ?? null) {
+            'group' => 'Tour em grupo',
+            'private' => 'Tour privado',
+            'group-private' => 'Tour em grupo e privado',
+            default => $original,
+        };
+    }
 }

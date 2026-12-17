@@ -52,7 +52,7 @@
                             $feats = array_filter([
                                 $tour->languages ?? null,
                                 $tour->{"duration_{$locale}"} ?? $tour->duration_es ?? null,
-                                $tour->group_type ?? null,
+                                \App\Support\TourListing::groupTypeLabel($tour->group_type ?? null),
                                 __('ui.pickup_return'),
                             ]);
                         @endphp
