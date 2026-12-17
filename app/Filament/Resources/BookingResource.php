@@ -392,6 +392,20 @@ class BookingResource extends Resource
                             ->visibleOn('edit'),
                     ]),
 
+                // ── Origen de la venta ──────────────────────────────────────
+                ...(\App\Support\SaleSource::hasColumn() ? [
+                    Forms\Components\Section::make('Origen de la venta')
+                        ->schema([
+                            Forms\Components\Select::make('sale_source')
+                                ->label('¿De dónde llegó este cliente?')
+                                ->options(\App\Support\SaleSource::options())
+                                ->in(\App\Support\SaleSource::values())
+                                ->placeholder(\App\Support\SaleSource::UNREGISTERED_LABEL)
+                                ->native(false)
+                                ->helperText('Sirve para saber qué canal vende más. Las compras que el cliente hace solo en la web quedan como "Web directa" (puedes cambiarlo). Si no lo sabes, déjalo en "Sin registrar".'),
+                        ]),
+                ] : []),
+
                 // ── Seguimiento del turista (página /mi-reserva/{token}) ─────
                 ...(\App\Support\BookingTracking::hasColumns() ? [
                     Forms\Components\Section::make('Seguimiento del turista')
@@ -548,6 +562,14 @@ class BookingResource extends Resource
                         'failed' => 'danger',
                         default => 'warning',
                     }),
+                ...(\App\Support\SaleSource::hasColumn() ? [
+                    Tables\Columns\TextColumn::make('sale_source')
+                        ->label('Origen')
+                        ->badge()
+                        ->color(fn (?string $state): string => filled($state) ? 'info' : 'gray')
+                        ->formatStateUsing(fn (?string $state): string => \App\Support\SaleSource::label($state))
+                        ->default(null),
+                ] : []),
                 Tables\Columns\TextColumn::make('tour_title_snapshot')
                     ->label('Tour')
                     ->limit(34)
@@ -702,6 +724,32 @@ class BookingResource extends Resource
                     ->label('Estado de la reserva')
                     ->options(self::statusOptions())
                     ->multiple(),
+
+                ...(\App\Support\SaleSource::hasColumn() ? [
+                    Tables\Filters\SelectFilter::make('sale_source')
+                        ->label('Origen de la venta')
+                        ->options(\App\Support\SaleSource::options() + [\App\Support\SaleSource::UNREGISTERED_FILTER => \App\Support\SaleSource::UNREGISTERED_LABEL])
+                        ->multiple()
+                        ->query(function (Builder $query, array $data): Builder {
+                            $values = array_values(array_filter((array) ($data['values'] ?? [])));
+
+                            if ($values === []) {
+                                return $query;
+                            }
+
+                            $none = in_array(\App\Support\SaleSource::UNREGISTERED_FILTER, $values, true);
+                            $real = array_values(array_intersect($values, \App\Support\SaleSource::values()));
+
+                            return $query->where(function (Builder $q) use ($none, $real) {
+                                if ($real !== []) {
+                                    $q->whereIn('sale_source', $real);
+                                }
+                                if ($none) {
+                                    $q->orWhereNull('sale_source');
+                                }
+                            });
+                        }),
+                ] : []),
 
                 // ── Fechas ───────────────────────────────────────────────────
                 Tables\Filters\Filter::make('travel_date_range')

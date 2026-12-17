@@ -1497,7 +1497,7 @@ class CheckoutController extends Controller
         // de credenciales de invitado se dispara ahí mismo, DESPUÉS del
         // commit (un rollback no puede des-enviar un correo).
         $bookings = $this->bookingCreator->createBookings(
-            $items, $customer, $method, $paymentReference, $paid, $locale, $plan
+            $items, $customer, $method, $paymentReference, $paid, $locale, $plan, \App\Support\SaleSource::WEB_DIRECT
         );
 
         Log::info('checkout.finalize_bookings', [

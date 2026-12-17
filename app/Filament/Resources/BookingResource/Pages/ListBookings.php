@@ -17,6 +17,12 @@ class ListBookings extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
+            Actions\Action::make('salesBySource')
+                ->label('Ventas por origen')
+                ->icon('heroicon-o-chart-bar')
+                ->color('gray')
+                ->url(fn (): string => \App\Filament\Pages\SalesBySource::getUrl())
+                ->visible(fn (): bool => \App\Support\SaleSource::hasColumn()),
             Actions\CreateAction::make(),
         ];
     }

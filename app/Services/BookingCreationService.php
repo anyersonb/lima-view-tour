@@ -9,6 +9,7 @@ use App\Models\Tour;
 use App\Support\BookingCalendar;
 use App\Support\BookingTracking;
 use App\Support\PaymentPlan;
+use App\Support\SaleSource;
 use App\Support\TourFlags;
 use App\Support\TourLanguage;
 use Illuminate\Support\Collection;
@@ -48,6 +49,9 @@ class BookingCreationService
      *                            $paid ? full : later. Con modo deposit el estado queda
      *                            confirmed/partial y cada reserva guarda su parte
      *                            cobrada y su saldo (reparto proporcional exacto).
+     * @param  string|null  $saleSource  Origen de la venta (App\Support\SaleSource). Solo el checkout de la web
+     *                                  lo pasa ('web_direct'); los links de pago sueltos y los webhooks lo
+     *                                  dejan en null ("Sin registrar"): no se adivina.
      * @return Collection<Booking>
      */
     public function createBookings(
@@ -58,6 +62,7 @@ class BookingCreationService
         bool $paid,
         string $locale,
         ?array $plan = null,
+        ?string $saleSource = null,
     ): Collection {
         $hasPickupColumns = Schema::hasColumn('bookings', 'pickup_point');
         // Tours without pickup never store a pickup point, even if the
@@ -89,18 +94,19 @@ class BookingCreationService
         $allocation = PaymentPlan::allocate($itemsList, $totalCents, $dueCents);
         $slotColumns = Schema::hasColumn('bookings', 'departure_slot');
         $extrasColumns = Schema::hasColumn('bookings', 'extras') && Schema::hasColumn('bookings', 'extras_total');
+        $saleSource = $saleSource !== null && in_array($saleSource, SaleSource::values(), true) && SaleSource::hasColumn() ? $saleSource : null;
         $todayLima = BookingCalendar::today()->toDateString();
         $tours = Tour::query()->whereIn('id', $items->pluck('tour_id')->filter()->unique()->all())->get()->keyBy('id');
 
         $bookings = DB::transaction(function () use (
             $itemsList, $customer, $method, $paymentReference, $paid, $locale, $hasPickupColumns, $noPickupTourIds, $tourLanguage, &$pendingGuestMail,
-            $planColumns, $mode, $allocation, $tours, $slotColumns, $todayLima, $trackingToken, $extrasColumns
+            $planColumns, $mode, $allocation, $tours, $slotColumns, $todayLima, $trackingToken, $extrasColumns, $saleSource
         ): Collection {
             $customerId = $this->resolveCustomerId($customer, $locale, $pendingGuestMail);
 
             return $itemsList->map(function (array $item, int $idx) use (
                 $customer, $method, $paymentReference, $paid, $locale, $hasPickupColumns, $noPickupTourIds, $tourLanguage, $customerId,
-                $planColumns, $mode, $allocation, $tours, $slotColumns, $todayLima, $trackingToken, $extrasColumns
+                $planColumns, $mode, $allocation, $tours, $slotColumns, $todayLima, $trackingToken, $extrasColumns, $saleSource
             ): Booking {
                 $attrs = [
                     'customer_id' => $customerId,
@@ -129,6 +135,10 @@ class BookingCreationService
 
                 if ($trackingToken !== null) {
                     $attrs['tracking_token'] = $trackingToken;
+                }
+
+                if ($saleSource !== null) {
+                    $attrs['sale_source'] = $saleSource;
                 }
 
                 // Extras contratados: snapshot (nombre, unidad, precio, cantidad, total, datos del traslado).
