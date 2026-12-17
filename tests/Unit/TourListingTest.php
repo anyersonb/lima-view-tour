@@ -86,21 +86,21 @@ class TourListingTest extends TestCase
         $this->assertSame('Group and private', TourListing::modality('Tour Grupal y privado', 'en')['label']);
     }
 
-    public function test_group_type_is_translated_only_in_portuguese(): void
+    public function test_group_type_is_translated_in_english_and_portuguese(): void
     {
         $cases = [
-            'Tour Grupal' => 'Tour em grupo',
-            'TOUR GRUPAL' => 'Tour em grupo',
-            'Tour Privado' => 'Tour privado',
-            'Tour Grupal y privado' => 'Tour em grupo e privado',
-            'MIN. 02 PERSONAS' => 'Mín. 2 pessoas',
-            'Solo mayores de edad' => 'Solo mayores de edad',
+            'Tour Grupal' => ['Tour em grupo', 'Group tour'],
+            'TOUR GRUPAL' => ['Tour em grupo', 'Group tour'],
+            'Tour Privado' => ['Tour privado', 'Private tour'],
+            'Tour Grupal y privado' => ['Tour em grupo e privado', 'Group and private tour'],
+            'MIN. 02 PERSONAS' => ['Mín. 2 pessoas', 'Min. 2 people'],
+            'Solo mayores de edad' => ['Solo mayores de edad', 'Solo mayores de edad'],
         ];
 
-        foreach ($cases as $raw => $pt) {
+        foreach ($cases as $raw => [$pt, $en]) {
             $this->assertSame($pt, TourListing::groupTypeLabel($raw, 'pt'));
             $this->assertSame($raw, TourListing::groupTypeLabel($raw, 'es'));
-            $this->assertSame($raw, TourListing::groupTypeLabel($raw, 'en'));
+            $this->assertSame($en, TourListing::groupTypeLabel($raw, 'en'));
         }
 
         $this->assertNull(TourListing::groupTypeLabel('  ', 'pt'));
