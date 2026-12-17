@@ -157,6 +157,29 @@ class AbandonedCartConversionTest extends TestCase
         $this->assertEquals(330.0, (float) $b->total_price);
     }
 
+    public function test_the_cart_page_opens_and_lists_the_extras_of_each_tour(): void
+    {
+        $this->admin();
+        $t = $this->tour();
+        // Forma real del checkout: cada extra lleva datos anidados (details).
+        $extras = [
+            ['name' => 'Almuerzo', 'unit' => 'per_person', 'quantity' => 3, 'unit_price' => 10.0, 'total' => 30.0, 'details' => []],
+            ['name' => 'Traslado al aeropuerto', 'unit' => 'per_booking', 'quantity' => 1, 'unit_price' => 25.0, 'total' => 25.0, 'details' => ['date' => '2027-01-10', 'time' => '08:00']],
+        ];
+        $cart = $this->cart([
+            $this->item($t, 'r1', ['extras' => $extras, 'extras_total' => 55.0, 'subtotal' => 355.0]),
+            $this->item($t, 'r2'),
+        ]);
+
+        Livewire::test(ViewAbandonedCart::class, ['record' => $cart->getRouteKey()])
+            ->assertOk()
+            ->assertSee('Almuerzo · US$30.00')
+            ->assertSee('Traslado al aeropuerto · US$25.00');
+
+        $plain = $this->cart([$this->item($t)], ['email' => 'otro@example.com']);
+        Livewire::test(ViewAbandonedCart::class, ['record' => $plain->getRouteKey()])->assertOk()->assertDontSee('Extras (incluidos');
+    }
+
     public function test_extras_prompt_an_on_screen_notice(): void
     {
         $this->admin();

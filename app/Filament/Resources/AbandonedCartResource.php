@@ -196,10 +196,13 @@ class AbandonedCartResource extends Resource
                                 TextEntry::make('extras')
                                     ->label('Extras (incluidos en el subtotal)')
                                     ->columnSpanFull()
+                                    // Cada extra es un array con datos anidados: se pasa a texto antes de que Filament lo recorra.
+                                    ->state(fn (TextEntry $component, AbandonedCart $record): array => collect((array) data_get($record, $component->getStatePath()))
+                                        ->filter(fn ($e): bool => is_array($e))
+                                        ->map(fn (array $e): string => ($e['name'] ?? 'Extra').' · US$'.number_format((float) ($e['total'] ?? 0), 2))
+                                        ->values()->all())
                                     ->visible(fn ($state): bool => filled($state))
-                                    ->formatStateUsing(fn ($state): string => is_array($state)
-                                        ? ($state['name'] ?? 'Extra').' · US$'.number_format((float) ($state['total'] ?? 0), 2)
-                                        : (string) $state),
+                                    ->listWithLineBreaks(),
                             ])
                             ->columns(7),
                     ]),
