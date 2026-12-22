@@ -130,7 +130,7 @@ class BalancePaymentService
                 'customer_name' => $fresh->customer_name,
                 'customer_email' => $fresh->customer_email,
                 'customer_phone' => $fresh->customer_phone,
-                'note' => ($pending ? 'Pago de la reserva ' : 'Saldo de la reserva ').$fresh->reference,
+                'note' => ($pending ? ($fresh->isDepositRequested() ? 'Adelanto de la reserva ' : 'Pago de la reserva ') : 'Saldo de la reserva ').$fresh->reference,
                 'locale' => in_array($fresh->locale, ['es', 'en', 'pt'], true) ? $fresh->locale : 'es',
                 // Saldo/later/deposit: 48 h antes del tour (= balance_due_at). Reserva del operador: hora de salida.
                 'expires_at' => $deadline?->copy()->utc(),
@@ -222,7 +222,9 @@ class BalancePaymentService
             }
 
             $paidCents = PaymentPlan::toCents($amount);
-            $balanceCents = $fresh->payableCents();
+            // Pendiente con adelanto pedido por el operador: lo cobrado se descuenta de TODO lo que debe, y el
+            // resto queda como saldo (partial). Sin adelanto pedido es lo mismo que payableCents().
+            $balanceCents = $wasPending ? $fresh->pendingFullCents() : $fresh->payableCents();
             $remaining = max(0, $balanceCents - $paidCents);
             $settled = $remaining === 0;
 
@@ -239,6 +241,10 @@ class BalancePaymentService
             // La diferencia por una subida de precio ya se cobró entera: se quita la marca.
             if ($settled && Booking::hasPriceIncreaseColumn()) {
                 $attrs['price_increase_at'] = null;
+            }
+
+            if ($wasPending && Booking::hasRequestedDepositColumn()) {
+                $attrs['requested_deposit'] = null;
             }
 
             if ($wasPending) {
@@ -346,6 +352,14 @@ class BalancePaymentService
     {
         $booking->loadMissing('tour');
 
+        // Pagó el ADELANTO que pidió el operador: no está pagada al 100 %. Va la confirmación de siempre (que ya
+        // explica adelanto + saldo) y el aviso interno dice cuánto falta.
+        if ($booking->payment_status === 'partial' && (float) $booking->balance_due > 0) {
+            $this->notifyDepositPaid($booking);
+
+            return;
+        }
+
         if ($booking->customer_email) {
             try {
                 Mail::to($booking->customer_email)
@@ -370,6 +384,33 @@ class BalancePaymentService
             }
         } catch (\Throwable $e) {
             Log::warning('booking.balance_paid.admin_email_failed', ['booking' => $booking->reference, 'message' => $e->getMessage()]);
+        }
+    }
+
+    /** Adelanto cobrado con el link de una reserva pendiente: confirmación al cliente + aviso interno. Best-effort. */
+    private function notifyDepositPaid(Booking $booking): void
+    {
+        if ($booking->customer_email) {
+            try {
+                app(BookingNotifier::class)->resendCustomerConfirmation(collect([$booking]));
+            } catch (\Throwable $e) {
+                Log::warning('booking.deposit_paid.email_failed', ['booking' => $booking->reference, 'message' => $e->getMessage()]);
+            }
+        }
+
+        try {
+            $recipients = app(BookingNotifier::class)->adminRecipients();
+
+            if ($recipients !== []) {
+                Mail::raw(
+                    "Adelanto cobrado de la reserva {$booking->reference} ({$booking->customer_name}): US$"
+                    .number_format((float) $booking->amount_paid, 2)." pagados vía {$booking->balance_payment_method}"
+                    ." (ref. {$booking->balance_payment_reference}). Falta el saldo: US$".number_format((float) $booking->balance_due, 2).".",
+                    fn ($m) => $m->to($recipients)->subject("[Adelanto recibido] {$booking->reference} — Lima View Tours")
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::warning('booking.deposit_paid.admin_email_failed', ['booking' => $booking->reference, 'message' => $e->getMessage()]);
         }
     }
 

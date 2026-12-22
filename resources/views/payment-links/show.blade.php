@@ -143,7 +143,17 @@
                 @php
                     $isDifference = $isBalance && $booking?->isPriceIncreaseDue();
                     $isDepositBalance = $isBalance && ! $isDifference && $booking?->payment_status === 'partial' && (float) $booking->amount_paid > 0;
+                    // Reserva sin pagar a la que el operador le pidió solo un adelanto (22-dic).
+                    $isDepositAsk = $isBalance && $booking?->payment_status === 'pending' && $booking->isDepositRequested();
                 @endphp
+                @if ($isDepositAsk)
+                    <div class="mt-5 grid gap-2 text-sm" data-deposit-ask>
+                        <div class="flex justify-between">
+                            <span class="text-teal-800/70">{{ __('payment_links.deposit_total_label') }}</span>
+                            <b class="text-teal-800">US${{ number_format($booking->pendingFullCents() / 100, 2) }}</b>
+                        </div>
+                    </div>
+                @endif
                 @if ($isDifference || $isDepositBalance)
                     <div class="mt-5 grid gap-2 text-sm">
                         <div class="flex justify-between">
@@ -153,9 +163,12 @@
                     </div>
                 @endif
                 <div class="mt-5 bg-cream-100 rounded-xl p-4 flex items-center justify-between">
-                    <span class="text-xs font-bold uppercase tracking-wide text-teal-800/70">{{ $isDifference ? __('payment_links.difference_due_label') : ($isDepositBalance ? __('payment_links.balance_due_label') : __('checkout.total')) }}</span>
+                    <span class="text-xs font-bold uppercase tracking-wide text-teal-800/70">{{ $isDifference ? __('payment_links.difference_due_label') : ($isDepositBalance ? __('payment_links.balance_due_label') : ($isDepositAsk ? __('payment_links.deposit_due_label') : __('checkout.total'))) }}</span>
                     <span class="font-price text-2xl text-teal-800">US${{ number_format((float) $link->amount, 2) }}</span>
                 </div>
+                @if ($isDepositAsk)
+                    <p class="mt-2 text-xs text-teal-800/70">{{ __('payment_links.deposit_note', ['balance' => number_format(($booking->pendingFullCents() - $booking->payableCents()) / 100, 2)]) }}</p>
+                @endif
 
                 {{-- Datos del comprador: mínimos para poder crear la reserva y
                      enviar la confirmación. Igual que el checkout, se validan

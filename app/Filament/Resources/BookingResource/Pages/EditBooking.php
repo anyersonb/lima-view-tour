@@ -23,6 +23,9 @@ class EditBooking extends EditRecord
     #[Locked]
     public string $paymentSeen = '';
 
+    /** "Adelanto pagado" marcado a mano con "Enviar ahora el link del saldo": se envía tras guardar. */
+    private bool $sendBalanceLink = false;
+
     public function mount(int|string $record): void
     {
         parent::mount($record);
@@ -39,6 +42,11 @@ class EditBooking extends EditRecord
     protected function afterSave(): void
     {
         $saved = $this->getRecord()->fresh();
+
+        if ($this->sendBalanceLink) {
+            $this->sendBalanceLink = false;
+            BookingResource::sendBalanceLinkAfterManualDeposit($saved);
+        }
         $this->paymentSeen = self::paymentFingerprint($saved);
 
         // El guardado pudo cambiar el estado del pago (p. ej. Pagada -> falta una diferencia). Si el formulario
@@ -63,7 +71,10 @@ class EditBooking extends EditRecord
 
         // Primero lo que el operador marcó a mano en el formulario ("Pagado"); después los cambios de total
         // de una reserva ya cobrada, que dejan sus propios montos y no deben pisarse.
-        $data = BookingResource::applyManualPaidAmounts($this->syncPendingBalance($data, $current), $this->record);
+        $this->sendBalanceLink = BookingResource::marksManualDeposit($data['payment_status'] ?? null, $current)
+            && (bool) ($data['send_balance_link'] ?? false);
+        $data = BookingResource::applyPaymentChoices($this->syncPendingBalance($data, $current), $current);
+        $data = BookingResource::applyManualPaidAmounts($data, $this->record);
 
         return $this->syncPaidTotal($data, $current);
     }

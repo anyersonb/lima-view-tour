@@ -151,7 +151,7 @@
             <tr>
                 <td width="40" style="padding:14px 0 14px 16px;vertical-align:top;font-size:22px;">&#128221;</td>
                 <td style="padding:14px;font-size:13px;color:#344b52;line-height:1.5;">
-                    <b style="color:#0b3035;">Nota operativa:</b> Enviar al cliente el horario exacto de recojo un día antes, entre 6:00 y 7:00 p.m.
+                    <b style="color:#0b3035;">Nota operativa:</b> Enviar al cliente por WhatsApp el horario exacto de recojo el día anterior al tour, a las 7:30 p. m.
                 </td>
             </tr>
         </table>

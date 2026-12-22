@@ -286,15 +286,53 @@ class Booking extends Model
      */
     public function payableCents(): int
     {
-        $balance = PaymentPlan::toCents($this->balance_due ?? 0);
-
         if ($this->payment_status === 'partial') {
-            return max(0, $balance);
+            return max(0, PaymentPlan::toCents($this->balance_due ?? 0));
         }
 
+        $full = $this->pendingFullCents();
+        $deposit = $this->requestedDepositCents();
+
+        // Adelanto pedido por el operador: el link cobra solo eso (nunca más que lo que se debe).
+        return $deposit > 0 ? min($deposit, $full) : $full;
+    }
+
+    /** Todo lo que debe una reserva pendiente (sin el adelanto pedido), en centavos. */
+    public function pendingFullCents(): int
+    {
+        $balance = PaymentPlan::toCents($this->balance_due ?? 0);
         $net = max(0, PaymentPlan::toCents($this->total_price ?? 0) - PaymentPlan::toCents($this->amount_paid ?? 0));
 
         return $balance > 0 ? min($balance, $net) : $net;
+    }
+
+    /** Adelanto que el operador pidió cobrar con el link (solo reservas pendientes), en centavos; 0 = el total. */
+    public function requestedDepositCents(): int
+    {
+        if ($this->payment_status !== 'pending' || ! self::hasRequestedDepositColumn()) {
+            return 0;
+        }
+
+        return max(0, PaymentPlan::toCents($this->getAttributes()['requested_deposit'] ?? 0));
+    }
+
+    /** ¿El link de esta reserva pendiente cobra un adelanto (y no el total)? */
+    public function isDepositRequested(): bool
+    {
+        $deposit = $this->requestedDepositCents();
+
+        return $deposit > 0 && $deposit < $this->pendingFullCents();
+    }
+
+    public static function hasRequestedDepositColumn(): bool
+    {
+        static $has = null;
+
+        if ($has !== true) {
+            $has = \Illuminate\Support\Facades\Schema::hasColumn('bookings', 'requested_deposit');
+        }
+
+        return $has;
     }
 
     /**
@@ -308,9 +346,10 @@ class Booking extends Model
 
     /**
      * Instante límite del link de pago ligado a esta reserva:
-     * - partial, o pending con plan later/deposit (lo que publican las condiciones):
+     * - reserva de la web con plan later/deposit (lo que publican las condiciones):
      *   48 h antes de la salida;
-     * - pending creada por el operador (sin plan) o antigua: hasta la hora de salida.
+     * - reserva del operador (sin plan), pendiente o con un adelanto que él marcó o pidió
+     *   (22-dic), o antigua: hasta la hora de salida.
      * Null si la reserva no tiene fecha (sin vencimiento).
      */
     public function paymentLinkDeadline(): ?Carbon
@@ -328,7 +367,9 @@ class Booking extends Model
 
         $plan = $this->getAttributes()['payment_plan'] ?? null;
 
-        return $this->payment_status === 'partial' || in_array($plan, [PaymentPlan::LATER, PaymentPlan::DEPOSIT], true)
+        // Lo que publican las condiciones de la web (adelanto o pagar después): 48 h antes de la salida.
+        // Reserva del operador (sin plan), también si el adelanto lo marcó o lo pidió él: hasta la salida.
+        return in_array($plan, [PaymentPlan::LATER, PaymentPlan::DEPOSIT], true)
             ? $departure->copy()->subHours(PaymentPlan::BALANCE_LINK_EXPIRES_HOURS_BEFORE)
             : $departure->copy();
     }

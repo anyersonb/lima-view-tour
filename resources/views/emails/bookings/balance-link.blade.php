@@ -13,6 +13,8 @@
     $contactEmail = \App\Models\Setting::get('contact_email') ?: 'limaviewtours@gmail.com';
     // Reserva que no pagó nada todavía ("pagar después" / creada en el panel): es el PAGO, no un saldo.
     $pend         = $booking->payment_status === 'pending';
+    // Reserva sin pagar a la que el operador le pidió solo un adelanto (22-dic).
+    $askDeposit   = $pend && $booking->isDepositRequested();
     $payUrl       = $link->url . '?lang=' . $urlLocale;
     $plan         = $booking->getAttributes()['payment_plan'] ?? null;
     // Reserva que ya estaba pagada y cuyo total subió: lo que se cobra es la DIFERENCIA, no el resto de un adelanto.
@@ -66,7 +68,9 @@
             {{ $L('¡Hola, ', 'Hi, ', 'Olá, ') }}{{ $booking->customer_name }}!
         </h1>
         <p style="margin:0;color:#5f6f78;font-size:15px;line-height:1.5;">
-            @if ($pend)
+            @if ($askDeposit)
+                {{ $L('Tu reserva está registrada. Para confirmarla solo pagas ahora un adelanto; el saldo lo pagas después con otro enlace que te enviaremos.', 'Your booking is registered. To confirm it you only pay a deposit now; the balance is paid later with another link we will send you.', 'Sua reserva está registrada. Para confirmá-la você paga agora apenas um sinal; o saldo você paga depois com outro link que enviaremos.') }}
+            @elseif ($pend)
                 {{ $L('Tu reserva está registrada y se confirma cuando completes el pago. Paga con tarjeta con el botón de abajo; toma un minuto.', 'Your booking is registered and is confirmed once you complete payment. Pay by card with the button below; it takes a minute.', 'Sua reserva está registrada e é confirmada quando você concluir o pagamento. Pague com cartão no botão abaixo; leva um minuto.') }}
             @elseif ($increase)
             {{ $L(
@@ -94,12 +98,16 @@
             @unless ($pend)
             <tr><td style="padding:10px 16px;border-top:1px solid #ece6dc;color:#71808a;">{{ $L('Ya pagado', 'Already paid', 'Já pago') }}</td><td align="right" style="padding:10px 16px;border-top:1px solid #ece6dc;font-weight:bold;">{{ $cur }}{{ number_format((float) $booking->amount_paid, 2) }}</td></tr>
             @endunless
-            <tr><td style="padding:12px 16px;border-top:1px solid #ece6dc;color:#0b3035;font-weight:bold;">{{ $pend ? $L('Total a pagar', 'Total to pay', 'Total a pagar') : ($increase ? $L('Diferencia a pagar', 'Difference to pay', 'Diferença a pagar') : $L('Saldo a pagar', 'Balance to pay', 'Saldo a pagar')) }}</td><td align="right" style="padding:12px 16px;border-top:1px solid #ece6dc;color:#b0560d;font-weight:bold;font-size:18px;">{{ $cur }}{{ number_format((float) $link->amount, 2) }}</td></tr>
+            @if ($askDeposit)
+            <tr><td style="padding:10px 16px;border-top:1px solid #ece6dc;color:#71808a;">{{ $L('Total de la reserva', 'Booking total', 'Total da reserva') }}</td><td align="right" style="padding:10px 16px;border-top:1px solid #ece6dc;font-weight:bold;">{{ $cur }}{{ number_format($booking->pendingFullCents() / 100, 2) }}</td></tr>
+            <tr><td style="padding:10px 16px;border-top:1px solid #ece6dc;color:#71808a;">{{ $L('Saldo (después)', 'Balance (later)', 'Saldo (depois)') }}</td><td align="right" style="padding:10px 16px;border-top:1px solid #ece6dc;font-weight:bold;">{{ $cur }}{{ number_format(($booking->pendingFullCents() / 100) - (float) $link->amount, 2) }}</td></tr>
+            @endif
+            <tr><td style="padding:12px 16px;border-top:1px solid #ece6dc;color:#0b3035;font-weight:bold;">{{ $askDeposit ? $L('Adelanto a pagar ahora', 'Deposit to pay now', 'Sinal a pagar agora') : ($pend ? $L('Total a pagar', 'Total to pay', 'Total a pagar') : ($increase ? $L('Diferencia a pagar', 'Difference to pay', 'Diferença a pagar') : $L('Saldo a pagar', 'Balance to pay', 'Saldo a pagar'))) }}</td><td align="right" style="padding:12px 16px;border-top:1px solid #ece6dc;color:#b0560d;font-weight:bold;font-size:18px;">{{ $cur }}{{ number_format((float) $link->amount, 2) }}</td></tr>
         </table>
     </td></tr>
 
     <tr><td style="padding:18px 28px 0;">
-        <a href="{{ $payUrl }}" style="display:block;text-align:center;background:#0b4b4d;color:#fff;text-decoration:none;border-radius:999px;padding:16px;font-weight:bold;font-size:16px;">{{ $pend ? $L('Pagar ahora', 'Pay now', 'Pagar agora') : ($increase ? $L('Pagar diferencia', 'Pay difference', 'Pagar diferença') : $L('Pagar saldo', 'Pay balance', 'Pagar saldo')) }} · {{ $cur }}{{ number_format((float) $link->amount, 2) }}</a>
+        <a href="{{ $payUrl }}" style="display:block;text-align:center;background:#0b4b4d;color:#fff;text-decoration:none;border-radius:999px;padding:16px;font-weight:bold;font-size:16px;">{{ $askDeposit ? $L('Pagar adelanto', 'Pay deposit', 'Pagar sinal') : ($pend ? $L('Pagar ahora', 'Pay now', 'Pagar agora') : ($increase ? $L('Pagar diferencia', 'Pay difference', 'Pagar diferença') : $L('Pagar saldo', 'Pay balance', 'Pagar saldo'))) }} · {{ $cur }}{{ number_format((float) $link->amount, 2) }}</a>
         @if ($deadline)
         <p style="margin:10px 0 0;text-align:center;font-size:13px;color:#6b2c14;line-height:1.5;">
             {{ $L('Este enlace vence el', 'This link expires on', 'Este link expira em') }} <b>{{ $deadline }}</b>

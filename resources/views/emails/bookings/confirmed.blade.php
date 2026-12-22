@@ -7,14 +7,16 @@
     };
     $first      = $bookings->first();
     $anyPickup  = $bookings->contains(fn ($b) => $b->tour?->pickup_included ?? true);
-    // Reserva de hoy o con salida en menos de 24 h: no hay "un dia antes" para avisar el recojo.
+    // El horario exacto de recojo se envía por WhatsApp la víspera del tour a las 7:30 p. m. (Lima). Si ese momento
+    // ya pasó (reserva para hoy, o para mañana hecha después de las 7:30 p. m.) se avisa que lo coordinamos en breve.
     $soonPickup = $bookings->contains(function ($b) {
-        if ($b->isSameDay()) {
-            return true;
+        if ($b->isSameDay() || ! $b->travel_date) {
+            return (bool) $b->isSameDay();
         }
-        $dep = $b->departureAt();
+        $tz = \App\Support\BookingCalendar::timezone();
+        $notice = \Illuminate\Support\Carbon::parse($b->travel_date->toDateString()." 19:30", $tz)->subDay();
 
-        return $dep !== null && $dep->lt(now(\App\Support\BookingCalendar::timezone())->addHours(24));
+        return now($tz)->gte($notice);
     });
     // Adelanto cobrado (partial) tambien es reserva CONFIRMADA: solo falta el saldo.
     $payingNow  = in_array($first?->payment_status, ['paid', 'partial'], true);
@@ -78,6 +80,8 @@
         <p style="margin:0;color:#5f6f78;font-size:15px;line-height:1.5;">
             @if ($payingNow)
                 {{ $L('Tu pago fue confirmado y tu reserva está lista. Aquí tienes el detalle.', 'Your payment was confirmed and your booking is ready. Here are the details.', 'Seu pagamento foi confirmado e sua reserva está pronta. Aqui estão os detalhes.') }}
+            @elseif ($showPayBox && $bookings->contains(fn ($b) => $b->isDepositRequested()))
+                {{ $L('Recibimos tu reserva. Se confirma cuando pagues el adelanto: usa el botón "Pagar adelanto" de este correo para pagar con tarjeta en un minuto.', 'We received your booking. It is confirmed once you pay the deposit: use the "Pay deposit" button in this email to pay by card in a minute.', 'Recebemos sua reserva. Ela é confirmada quando você pagar o sinal: use o botão "Pagar sinal" deste e-mail para pagar com cartão em um minuto.') }}
             @elseif ($showPayBox)
                 {{ $L('Recibimos tu reserva. Se confirma cuando completes el pago: usa el botón "Pagar ahora" de este correo para pagar con tarjeta en un minuto.', 'We received your booking. It is confirmed once you complete payment: use the "Pay now" button in this email to pay by card in a minute.', 'Recebemos sua reserva. Ela é confirmada quando você concluir o pagamento: use o botão "Pagar agora" deste e-mail para pagar com cartão em um minuto.') }}
             @else
@@ -109,13 +113,17 @@
             <tr><td style="padding:18px 18px 6px;">
                 <div style="font-family:Georgia,serif;font-size:19px;color:#6b3a06;font-weight:bold;">{{ $payingNow ? $L('Paga el saldo de tu reserva', 'Pay your booking balance', 'Pague o saldo da sua reserva') : $L('Falta pagar tu reserva', 'Your booking is not paid yet', 'Falta pagar sua reserva') }}</div>
                 <div style="font-size:14px;color:#5a3d12;line-height:1.55;margin-top:6px;">{{ $L('Tu reserva y tus datos ya están registrados: solo ingresas los datos de tu tarjeta. No necesitas volver a reservar en la web.', 'Your booking and details are already saved: you only enter your card details. You do not need to book again on the website.', 'Sua reserva e seus dados já estão registrados: você só informa os dados do cartão. Não precisa reservar de novo no site.') }}</div>
+                @php $depositAsked = $bookings->first(fn ($b) => $b->isDepositRequested()); @endphp
+                @if ($depositAsked)
+                <div data-deposit-asked style="font-size:14px;color:#5a3d12;line-height:1.55;margin-top:6px;">{{ $L('Para confirmar tu reserva solo pagas ahora un adelanto de', 'To confirm your booking you only pay a deposit of', 'Para confirmar sua reserva você paga agora apenas um sinal de') }} <b>{{ $cur }}{{ number_format($depositAsked->payableCents() / 100, 2) }}</b>. {{ $L('El saldo de', 'The balance of', 'O saldo de') }} <b>{{ $cur }}{{ number_format(($depositAsked->pendingFullCents() - $depositAsked->payableCents()) / 100, 2) }}</b> {{ $L('lo pagas después con otro enlace que te enviaremos.', 'is paid later with another link we will send you.', 'você paga depois com outro link que enviaremos.') }}</div>
+                @endif
             </td></tr>
             <tr><td style="padding:10px 18px 16px;">
                 @if ($hasPayLink)
                     @foreach ($bookings as $payBooking)
                         @php $payLink = $payLinks[$payBooking->id] ?? null; @endphp
                         @if ($payLink)
-                            <a href="{{ $payLink->url }}?lang={{ $urlLocale }}" data-pay-now style="display:block;text-align:center;background:#e9922a;color:#fff;text-decoration:none;border-radius:999px;padding:17px;font-weight:bold;font-size:17px;margin-bottom:10px;">{{ $payBooking->payment_status === 'pending' ? $L('Pagar ahora', 'Pay now', 'Pagar agora') : $L('Pagar saldo', 'Pay balance', 'Pagar saldo') }} · {{ $cur }}{{ number_format((float) $payLink->amount, 2) }}@if ($multiPay) · {{ $payBooking->reference }}@endif</a>
+                            <a href="{{ $payLink->url }}?lang={{ $urlLocale }}" data-pay-now style="display:block;text-align:center;background:#e9922a;color:#fff;text-decoration:none;border-radius:999px;padding:17px;font-weight:bold;font-size:17px;margin-bottom:10px;">{{ $payBooking->payment_status === 'pending' ? ($payBooking->isDepositRequested() ? $L('Pagar adelanto', 'Pay deposit', 'Pagar sinal') : $L('Pagar ahora', 'Pay now', 'Pagar agora')) : $L('Pagar saldo', 'Pay balance', 'Pagar saldo') }} · {{ $cur }}{{ number_format((float) $payLink->amount, 2) }}@if ($multiPay) · {{ $payBooking->reference }}@endif</a>
                         @endif
                     @endforeach
                     @php $firstLink = collect($payLinks)->first(); @endphp
@@ -251,7 +259,7 @@
                 <td width="48" style="padding:18px 0 18px 18px;vertical-align:top;font-size:30px;color:#0c7354;">&#9742;</td>
                 <td style="padding:18px;">
                     <div style="font-family:Georgia,serif;font-size:18px;color:#0b3035;margin-bottom:5px;">{{ $L('¿Qué sigue?', "What's next?", 'O que vem a seguir?') }}</div>
-                    <div style="font-size:14px;color:#344b52;line-height:1.55;">{{ $soonPickup ? $L('Te contactaremos por WhatsApp en breve para coordinar tu recojo.', 'We will contact you on WhatsApp shortly to arrange your pickup.', 'Entraremos em contato por WhatsApp em breve para combinar o seu embarque.') : $L('Un día antes del tour, entre las 6:00 y 7:00 p.m., te enviaremos el horario exacto de recojo por WhatsApp o correo.', 'One day before the tour, between 6:00 and 7:00 p.m., we will send you the exact pickup time via WhatsApp or email.', 'Um dia antes do passeio, entre 18h e 19h, enviaremos o horário exato de embarque por WhatsApp ou e-mail.') }}</div>
+                    <div style="font-size:14px;color:#344b52;line-height:1.55;">{{ $soonPickup ? $L('Te contactaremos por WhatsApp en breve para coordinar tu recojo.', 'We will contact you on WhatsApp shortly to arrange your pickup.', 'Entraremos em contato por WhatsApp em breve para combinar o seu embarque.') : $L('El día anterior a tu tour, a las 7:30 p. m. (hora de Perú), te enviaremos por WhatsApp la hora exacta en que te recogeremos en tu hotel.', 'The day before your tour, at 7:30 p.m. (Peru time), we will send you on WhatsApp the exact time we will pick you up at your hotel.', 'No dia anterior ao seu passeio, às 19h30 (horário do Peru), enviaremos pelo WhatsApp o horário exato em que buscaremos você no seu hotel.') }}</div>
                 </td>
             </tr>
         </table>

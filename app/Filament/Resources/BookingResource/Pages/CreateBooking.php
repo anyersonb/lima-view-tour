@@ -113,8 +113,15 @@ class CreateBooking extends CreateRecord
             }
         }
 
-        return BookingResource::applyManualPaidAmounts($data);
+        $this->sendBalanceLink = BookingResource::marksManualDeposit($data['payment_status'] ?? null, null)
+            && (bool) ($data['send_balance_link'] ?? false);
+
+        return BookingResource::applyManualPaidAmounts(BookingResource::applyPaymentChoices($data));
     }
+
+    /** "Adelanto pagado" marcado al crear con "Enviar ahora el link del saldo": se envía ya creada. */
+    private bool $sendBalanceLink = false;
+
 
     /**
      * Reserva desde un carrito: se crea y se cierra el tour del carrito en UNA transacción, con el carrito
@@ -174,7 +181,22 @@ class CreateBooking extends CreateRecord
         $fromCart = $this->cartId !== null;
 
         if (($this->data['send_emails'] ?? true) === false) {
+            // Sin correo de confirmación: si pidió enviar el link del saldo, va solo ese correo.
+            if ($this->sendBalanceLink) {
+                BookingResource::sendBalanceLinkAfterManualDeposit($this->record->fresh());
+            }
+
             return;
+        }
+
+        // Adelanto marcado a mano + "Enviar el link del saldo": el link se crea antes del correo de confirmación,
+        // que así trae el botón "Pagar saldo" (un solo correo). Nunca lanza.
+        if ($this->sendBalanceLink && $this->record->hasPendingBalance()) {
+            try {
+                app(\App\Services\BalancePaymentService::class)->createLink($this->record, auth()->id(), false);
+            } catch (\Throwable $e) {
+                Notification::make()->warning()->persistent()->title('No se pudo crear el link del saldo')->body($e->getMessage())->send();
+            }
         }
 
         try {

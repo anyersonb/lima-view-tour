@@ -73,6 +73,79 @@ class BookingResource extends Resource
         ];
     }
 
+    /** Envía el link del saldo tras marcar un adelanto a mano. Nunca lanza: avisa en el panel qué pasó. */
+    public static function sendBalanceLinkAfterManualDeposit(Booking $booking): void
+    {
+        if (! $booking->hasPendingBalance()) {
+            return;
+        }
+
+        try {
+            app(\App\Services\BalancePaymentService::class)->createLink($booking, auth()->id(), true);
+            \Filament\Notifications\Notification::make()->success()
+                ->title('Link del saldo enviado')
+                ->body('Le enviamos al cliente el link para pagar US$'.number_format((float) $booking->balance_due, 2).'.')
+                ->send();
+        } catch (\App\Exceptions\BalanceLinkException $e) {
+            \Filament\Notifications\Notification::make()->warning()->persistent()
+                ->title('Guardado, pero no se envió el link del saldo')->body($e->getMessage())->send();
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('booking.manual_deposit.link_failed', ['booking' => $booking->reference, 'message' => $e->getMessage()]);
+            \Filament\Notifications\Notification::make()->warning()->persistent()
+                ->title('Guardado, pero no se pudo enviar el correo')
+                ->body('Puedes reenviarlo con el botón "Link de pago" de la lista de reservas.')->send();
+        }
+    }
+
+    /** ¿El formulario está marcando a mano un adelanto en una reserva que todavía no tenía uno? */
+    public static function marksManualDeposit(?string $paymentStatus, ?Booking $record): bool
+    {
+        return $paymentStatus === 'partial' && \App\Services\BookingCreationService::hasPlanColumns()
+            && ($record === null || $record->payment_status === 'pending');
+    }
+
+    /**
+     * Opciones de cobro del formulario que no son columnas (22-dic, pedido de Leo):
+     * - link_charge (reserva pendiente): el link cobra el total o un adelanto del 50 % (requested_deposit).
+     * - manual_deposit (pendiente -> "Adelanto pagado"): lo cobrado queda en amount_paid y el resto como
+     *   saldo, para que el link del saldo y su recordatorio funcionen.
+     * Quita del array las claves que no son columnas (también send_balance_link, que lee la página).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public static function applyPaymentChoices(array $data, ?Booking $record = null): array
+    {
+        $linkCharge = $data['link_charge'] ?? null;
+        $deposit = $data['manual_deposit'] ?? null;
+        unset($data['link_charge'], $data['manual_deposit'], $data['send_balance_link']);
+
+        $status = $data['payment_status'] ?? $record?->payment_status;
+        $total = \App\Support\PaymentPlan::toCents($data['total_price'] ?? $record?->total_price ?? 0);
+        $money = fn (int $cents): string => number_format(\App\Support\PaymentPlan::fromCents($cents), 2, '.', '');
+
+        if (Booking::hasRequestedDepositColumn()) {
+            // 50 % de lo que se debe (con un cupón del checkout, el saldo neto; si no, el total).
+            $owed = (new Booking)->forceFill([
+                'payment_status' => 'pending',
+                'total_price' => $data['total_price'] ?? $record?->total_price ?? 0,
+                'amount_paid' => $record?->amount_paid ?? 0,
+                'balance_due' => $data['balance_due'] ?? $record?->balance_due ?? 0,
+            ])->pendingFullCents();
+            $data['requested_deposit'] = $status === 'pending' && $linkCharge === 'deposit' && $owed > 0
+                ? $money(intdiv($owed * \App\Support\PaymentPlan::DEPOSIT_PERCENT + 99, 100))
+                : null;
+        }
+
+        if (self::marksManualDeposit($status, $record) && $deposit !== null && $deposit !== '') {
+            $paid = min($total, \App\Support\PaymentPlan::toCents($deposit));
+            $data['amount_paid'] = $money($paid);
+            $data['balance_due'] = $money($total - $paid);
+        }
+
+        return $data;
+    }
+
     /**
      * Marcar "Pagado" a mano en el formulario del admin (crear o editar) debe dejar los montos
      * coherentes: pagado = total, saldo = 0 (y saldo pagado hoy si venía de un adelanto).
@@ -446,10 +519,17 @@ class BookingResource extends Resource
                             ->required()
                             ->native(false)
                             ->live()
-                            ->afterStateUpdated(function ($state, Forms\Set $set) {
+                            ->afterStateUpdated(function ($state, Forms\Set $set, Forms\Get $get) {
                                 // Al marcar pagado, confirma la reserva automáticamente.
                                 if ($state === 'paid') {
                                     $set('status', 'confirmed');
+                                }
+                                // Adelanto cobrado a mano: se propone el 50 % del total (el operador lo puede cambiar).
+                                if ($state === 'partial') {
+                                    $set('status', 'confirmed');
+                                    if (blank($get('manual_deposit'))) {
+                                        $set('manual_deposit', number_format(round(((float) $get('total_price')) / 2, 2), 2, '.', ''));
+                                    }
                                 }
                             }),
                         Forms\Components\Select::make('payment_method')
@@ -458,6 +538,37 @@ class BookingResource extends Resource
                             ->default('pay_later')
                             ->native(false)
                             ->live(),
+                        ...(Booking::hasRequestedDepositColumn() ? [
+                            Forms\Components\Radio::make('link_charge')
+                                ->label('¿Cuánto cobra el link de pago?')
+                                ->options([
+                                    'full' => 'El total de la reserva',
+                                    'deposit' => 'Un adelanto del 50 % (el resto queda como saldo)',
+                                ])
+                                ->default('full')
+                                ->helperText('El link de pago (el del correo y el del botón "Link de pago" de la lista) cobra este importe. Si el cliente paga el adelanto, la reserva pasa sola a "Adelanto pagado" y el saldo se cobra después con otro link.')
+                                ->formatStateUsing(fn ($state, ?Booking $record): string => $record && $record->requestedDepositCents() > 0 ? 'deposit' : 'full')
+                                ->visible(fn (Forms\Get $get): bool => $get('payment_status') === 'pending')
+                                ->columnSpanFull(),
+                        ] : []),
+                        Forms\Components\TextInput::make('manual_deposit')
+                            ->label('¿Cuánto pagó de adelanto? (US$)')
+                            ->numeric()
+                            ->minValue(0.01)
+                            ->required(fn (Forms\Get $get, ?Booking $record): bool => self::marksManualDeposit($get('payment_status'), $record))
+                            ->visible(fn (Forms\Get $get, ?Booking $record): bool => self::marksManualDeposit($get('payment_status'), $record))
+                            ->helperText(fn (Forms\Get $get): string => 'Total de la reserva: US$'.number_format((float) $get('total_price'), 2).'. Lo que falte queda como saldo pendiente.')
+                            ->rule(fn (Forms\Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
+                                if ((float) $value >= (float) $get('total_price')) {
+                                    $fail('El adelanto debe ser menor que el total. Si pagó todo, elige "Pagado".');
+                                }
+                            }),
+                        Forms\Components\Toggle::make('send_balance_link')
+                            ->label('Enviar ahora al cliente el link para pagar el saldo')
+                            ->helperText('Le llega por correo, en su idioma, con el botón para pagar con tarjeta lo que falta.')
+                            ->default(true)
+                            ->visible(fn (Forms\Get $get, ?Booking $record): bool => self::marksManualDeposit($get('payment_status'), $record))
+                            ->columnSpanFull(),
                         Forms\Components\TextInput::make('payment_link_url')
                             ->label('Link de pago (opcional)')
                             ->url()
@@ -1104,7 +1215,7 @@ class BookingResource extends Resource
                     ->visible(fn (Booking $record): bool => $record->hasPayableAmount())
                     ->modalHeading('Link de pago de la reserva')
                     ->modalDescription(fn (Booking $record): string => ($record->payment_status === 'pending'
-                            ? 'Importe a cobrar: US$'.number_format($record->payableCents() / 100, 2).'. '
+                            ? ''
                             : ($record->isPriceIncreaseDue() ? 'Diferencia por cobrar (el total subió después de pagar): US$' : 'Saldo pendiente: US$').number_format($record->payableCents() / 100, 2).'. ')
                         .'El cliente paga con tarjeta y la reserva se marca como pagada sola. El link vence '
                         .(($deadline = $record->paymentLinkDeadline())
@@ -1113,6 +1224,15 @@ class BookingResource extends Resource
                         .'.')
                     ->modalSubmitActionLabel('Generar')
                     ->form([
+                        Forms\Components\Radio::make('charge')
+                            ->label('¿Cuánto cobra el link?')
+                            ->options(fn (Booking $record): array => [
+                                'full' => 'El total: US$'.number_format($record->pendingFullCents() / 100, 2),
+                                'deposit' => 'Adelanto del 50 %: US$'.number_format(intdiv($record->pendingFullCents() * \App\Support\PaymentPlan::DEPOSIT_PERCENT + 99, 100) / 100, 2).' (el resto queda como saldo)',
+                            ])
+                            ->default(fn (Booking $record): string => $record->requestedDepositCents() > 0 ? 'deposit' : 'full')
+                            ->required()
+                            ->visible(fn (Booking $record): bool => $record->payment_status === 'pending' && Booking::hasRequestedDepositColumn()),
                         Forms\Components\Toggle::make('send_email')
                             ->label('Enviar el link por correo al cliente')
                             ->default(true),
@@ -1122,6 +1242,14 @@ class BookingResource extends Resource
                         abort_unless(auth()->check(), 403);
 
                         try {
+                            // Reserva sin pagar: el link cobra el total o el adelanto del 50 % que elija el operador.
+                            if (isset($data['charge']) && $record->payment_status === 'pending' && Booking::hasRequestedDepositColumn()) {
+                                $full = $record->pendingFullCents();
+                                $record->forceFill(['requested_deposit' => $data['charge'] === 'deposit' && $full > 0
+                                    ? \App\Support\PaymentPlan::fromCents(intdiv($full * \App\Support\PaymentPlan::DEPOSIT_PERCENT + 99, 100))
+                                    : null])->save();
+                            }
+
                             $service = app(\App\Services\BalancePaymentService::class);
                             $link = $service->createLink($record, auth()->id(), false);
 
