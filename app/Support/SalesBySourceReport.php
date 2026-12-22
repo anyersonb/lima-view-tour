@@ -14,7 +14,10 @@ use Illuminate\Support\Carbon;
  */
 final class SalesBySourceReport
 {
-    public const RULE = 'Cuentan las reservas con pago total o con adelanto pagado; no cuentan las canceladas ni las reembolsadas. El mes es el de la fecha de pago (si falta, la de la reserva), en hora de Lima.';
+    /** Prefijo de los cargos reales de Culqi (las pruebas usan chr_test_). */
+    public const LIVE_PREFIX = 'chr_live_';
+
+    public const RULE = 'Solo cuentan las ventas con un cobro confirmado por Culqi (pago total o adelanto); no cuentan las pruebas, las marcadas como pagadas a mano, las canceladas ni las reembolsadas. El mes es el de la fecha de pago (si falta, la de la reserva), en hora de Lima.';
 
     /** Mes actual en hora de Lima ('YYYY-MM'). */
     public static function currentMonth(): string
@@ -71,6 +74,14 @@ final class SalesBySourceReport
             $query->whereBetween('created_at', [$start, $end]);
         }
 
+        // Venta REAL = cobro confirmado por Culqi en producción (id de cargo chr_live_…) en la reserva o en
+        // su link de pago pagado (21-dic-2026: las pruebas y lo marcado a mano inflaban el resumen).
+        // Lo que no cumple se cuenta aparte ("sin cobro de Culqi") para que no desaparezca sin aviso.
+        $unverified = (clone $query)->where(fn ($q) => self::whereNotVerified($q))
+            ->selectRaw('COUNT(*) as sales, COALESCE(SUM(total_price), 0) as sold')
+            ->first();
+        $query->where(fn ($q) => self::whereVerified($q));
+
         $hasSource = SaleSource::hasColumn();
 
         $found = $query
@@ -108,6 +119,28 @@ final class SalesBySourceReport
         $totals['sold'] = round($totals['sold'], 2);
         $totals['collected'] = round($totals['collected'], 2);
 
-        return ['rows' => $rows, 'totals' => $totals];
+        return ['rows' => $rows, 'totals' => $totals, 'unverified' => [
+            'sales' => (int) ($unverified->sales ?? 0),
+            'sold' => round((float) ($unverified->sold ?? 0), 2),
+        ]];
+    }
+
+    /** Cargo de Culqi en producción en la reserva o en un link de pago suyo ya pagado. */
+    private static function whereVerified($q): void
+    {
+        $q->where('payment_reference', 'like', self::LIVE_PREFIX.'%')
+            ->orWhereExists(fn ($s) => $s->selectRaw('1')->from('payment_links')
+                ->whereColumn('payment_links.booking_id', 'bookings.id')
+                ->where('payment_links.status', 'paid')
+                ->where('payment_links.culqi_charge_id', 'like', self::LIVE_PREFIX.'%'));
+    }
+
+    private static function whereNotVerified($q): void
+    {
+        $q->where(fn ($q2) => $q2->whereNull('payment_reference')->orWhere('payment_reference', 'not like', self::LIVE_PREFIX.'%'))
+            ->whereNotExists(fn ($s) => $s->selectRaw('1')->from('payment_links')
+                ->whereColumn('payment_links.booking_id', 'bookings.id')
+                ->where('payment_links.status', 'paid')
+                ->where('payment_links.culqi_charge_id', 'like', self::LIVE_PREFIX.'%'));
     }
 }

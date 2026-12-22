@@ -131,6 +131,62 @@ class BookingResource extends Resource
         return new \Illuminate\Support\HtmlString($html.'</ol>');
     }
 
+    /**
+     * Cuadro de PAGO destacado al editar una reserva (21-dic-2026): de un vistazo, cuánto se cobró,
+     * cuánto falta y el link vigente. SOLO LEE (no crea links). Todo valor va escapado con e().
+     */
+    public static function paymentHtml(Booking $b): \Illuminate\Support\HtmlString
+    {
+        $usd = fn ($n): string => 'US$'.number_format((float) $n, 2);
+        $tz = \App\Support\BookingCalendar::timezone();
+        $total = (float) $b->total_price;
+        $paid = (float) ($b->amount_paid ?? 0);
+        $due = $b->payment_status === 'pending' ? $b->payableCents() / 100 : (float) $b->balance_due;
+        $cancelled = $b->status === 'cancelled';
+
+        [$label, $bg, $fg] = match (true) {
+            $cancelled => ['Reserva anulada', '#f3f4f6', '#4b5563'],
+            $b->payment_status === 'paid' => ['Pagada completa', '#dcfce7', '#166534'],
+            $b->payment_status === 'partial' && $due > 0 => ['Adelanto pagado · falta el saldo', '#fef3c7', '#92400e'],
+            $b->payment_status === 'refunded' => ['Reembolsada', '#f3f4f6', '#4b5563'],
+            default => ['SIN PAGAR', '#fee2e2', '#991b1b'],
+        };
+
+        $cell = fn (string $k, string $v, string $color = 'inherit'): string => '<div><div style="font-size:.75rem;opacity:.7">'.e($k).'</div>'
+            .'<div style="font-size:1.25rem;font-weight:700;color:'.$color.'">'.e($v).'</div></div>';
+
+        $html = '<div style="display:flex;flex-direction:column;gap:.75rem">'
+            .'<div><span style="display:inline-block;padding:.35rem .8rem;border-radius:999px;font-weight:700;background:'.$bg.';color:'.$fg.'">'.e($label).'</span></div>'
+            .'<div style="display:flex;flex-wrap:wrap;gap:.5rem 2rem">'
+            .$cell('Total', $usd($total))
+            .$cell('Cobrado', $usd($paid), '#166534')
+            .$cell('Falta cobrar', $usd($cancelled ? 0 : max(0, $due)), (! $cancelled && $due > 0) ? '#b91c1c' : 'inherit')
+            .'</div>';
+
+        if (! $cancelled && $due > 0) {
+            $link = \App\Models\PaymentLink::query()
+                ->where('booking_id', $b->id)
+                ->where('status', 'pending')
+                ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+                ->latest('id')
+                ->first();
+
+            if ($link) {
+                $html .= '<div style="border:1px dashed #d97706;border-radius:.5rem;padding:.6rem .8rem">'
+                    .'<div style="font-size:.75rem;opacity:.7">Link de pago vigente (US$'.e(number_format((float) $link->amount, 2)).')'
+                    .($link->expires_at ? ' · vence el '.e($link->expires_at->copy()->timezone($tz)->format('d/m/Y H:i')) : '').'</div>'
+                    .'<div style="font-family:monospace;word-break:break-all;user-select:all">'.e($link->url).'</div>'
+                    .'<div style="font-size:.75rem;opacity:.7;margin-top:.25rem">Al pagar con este link, ESTA reserva queda pagada sola: el cliente solo pone su tarjeta. No le mandes la web para que reserve de nuevo.</div>'
+                    .'</div>';
+            } else {
+                $html .= '<div style="font-size:.85rem;color:#92400e">No hay un link de pago vigente. Créalo con el botón "Link de pago" de la lista de reservas'
+                    .(($d = $b->paymentLinkDeadline()) && $d->lte(now()) ? ' (ya pasó el plazo del link: cobra directo y márcalo como pagado)' : '').'.</div>';
+            }
+        }
+
+        return new \Illuminate\Support\HtmlString($html.'</div>');
+    }
+
     public static function form(Form $form): Form
     {
         return $form
@@ -144,6 +200,17 @@ class BookingResource extends Resource
                             ->label('Cronología')
                             ->hiddenLabel()
                             ->content(fn (?Booking $record) => $record ? self::timelineHtml($record) : ''),
+                    ]),
+
+                // ── Pago (solo al editar): cuánto se cobró, cuánto falta y el link vigente ──
+                Forms\Components\Section::make('Pago')
+                    ->description('Lo cobrado y lo que falta. El cliente paga con el link: solo pone su tarjeta.')
+                    ->icon('heroicon-o-credit-card')
+                    ->visibleOn('edit')
+                    ->schema([
+                        Forms\Components\Placeholder::make('payment_box')
+                            ->hiddenLabel()
+                            ->content(fn (?Booking $record) => $record ? self::paymentHtml($record) : ''),
                     ]),
 
                 // ── Tour ────────────────────────────────────────────────────

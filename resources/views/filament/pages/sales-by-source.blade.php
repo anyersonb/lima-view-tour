@@ -46,6 +46,9 @@
             </table>
         </div>
 
+        @if (($report['unverified']['sales'] ?? 0) > 0)
+            <p class="mt-3 text-sm text-amber-700 dark:text-amber-400" data-unverified>No se cuentan {{ $report['unverified']['sales'] }} reserva(s) marcadas como pagadas sin un cobro de Culqi (pruebas, efectivo, transferencia o pagos marcados a mano), por US$ {{ number_format($report['unverified']['sold'], 2) }}.</p>
+        @endif
         <p class="mt-3 text-xs text-gray-500">"Sin registrar" son las reservas antiguas y las creadas desde un link de pago suelto: no sabemos de dónde llegaron.</p>
     </x-filament::section>
 

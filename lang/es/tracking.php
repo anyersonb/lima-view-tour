@@ -145,4 +145,8 @@ return [
     'overall_completed' => 'Tour realizado',
     'overall_cancelled' => 'Cancelada',
     'step_operator_wait' => 'Revisamos tu reserva y la confirmamos.',
+    'pay_box_title' => 'Falta pagar tu reserva',
+    'pay_box_title_balance' => 'Paga el saldo de tu reserva',
+    'pay_box_text' => 'Tu reserva y tus datos ya están registrados: solo ingresas los datos de tu tarjeta. No necesitas volver a reservar.',
+    'pay_box_secure' => 'Pago seguro con tarjeta de crédito o débito.',
 ];

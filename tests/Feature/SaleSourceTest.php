@@ -259,6 +259,7 @@ class SaleSourceTest extends TestCase
     {
         return Booking::factory()->create(array_merge([
             'payment_status' => 'paid', 'status' => 'confirmed', 'total_price' => 100, 'amount_paid' => 100,
+            'payment_method' => 'culqi', 'payment_reference' => 'chr_live_'.\Illuminate\Support\Str::random(10),
             'paid_at' => Carbon::parse('2026-12-10 15:00:00', 'UTC'),
         ], $o));
     }
@@ -333,6 +334,27 @@ class SaleSourceTest extends TestCase
         $this->assertSame(0, $this->row(SalesBySourceReport::forMonth('2026-12'), 'meta')['sales']);
     }
 
+    public function test_only_sales_with_a_live_culqi_charge_count(): void
+    {
+        $this->sale(['sale_source' => 'meta', 'total_price' => 100]); // cargo real
+        $this->sale(['sale_source' => 'meta', 'payment_method' => 'payment_link', 'payment_reference' => null, 'total_price' => 70]); // marcada a mano
+        $this->sale(['sale_source' => 'meta', 'payment_reference' => 'chr_test_abc', 'total_price' => 50]); // prueba
+        $this->sale(['sale_source' => 'web_direct', 'payment_method' => 'cash', 'payment_reference' => null, 'total_price' => 40]); // efectivo
+        // Pagada con su link: el cargo real está en el link, no en la reserva.
+        $viaLink = $this->sale(['sale_source' => 'whatsapp', 'payment_method' => 'payment_link', 'payment_reference' => null, 'total_price' => 140]);
+        \App\Models\PaymentLink::factory()->create(['booking_id' => $viaLink->id, 'status' => 'paid', 'culqi_charge_id' => 'chr_live_link1']);
+
+        $r = SalesBySourceReport::forMonth('2026-12');
+
+        $this->assertSame(1, $this->row($r, 'meta')['sales']);
+        $this->assertSame(1, $this->row($r, 'whatsapp')['sales']);
+        $this->assertSame(0, $this->row($r, 'web_direct')['sales']);
+        $this->assertSame(2, $r['totals']['sales']);
+        $this->assertEquals(240.0, $r['totals']['sold']);
+        $this->assertSame(3, $r['unverified']['sales']);
+        $this->assertEquals(160.0, $r['unverified']['sold']);
+    }
+
     public function test_an_invalid_month_falls_back_to_the_current_one(): void
     {
         $this->assertSame(SalesBySourceReport::currentMonth(), SalesBySourceReport::normalizeMonth("2026-13'; DROP TABLE bookings;--"));
@@ -346,7 +368,7 @@ class SaleSourceTest extends TestCase
 
         Livewire::withQueryParams(['mes' => '2026-12'])->test(SalesBySource::class)
             ->assertSee('Ventas por origen')
-            ->assertSee('Cuentan las reservas con pago total o con adelanto pagado')
+            ->assertSee('Solo cuentan las ventas con un cobro confirmado por Culqi')
             ->assertSee('hora de Lima')
             ->assertSee('Meta (Facebook / Instagram)')
             ->assertSee('US$ 200.00')

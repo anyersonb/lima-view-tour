@@ -35,7 +35,7 @@
 
 @push('head')
 <link rel="stylesheet" href="{{ asset('css/checkout-final.css') }}?v=20261204b">
-<link rel="stylesheet" href="{{ asset('css/tracking.css') }}?v=20261128e">
+<link rel="stylesheet" href="{{ asset('css/tracking.css') }}?v=20261221a">
 @endpush
 
 @section('content')
@@ -51,6 +51,21 @@
     @endif
     @if (session('tracking_error'))
         <div class="tk-alert tk-alert--err" role="alert">{{ session('tracking_error') }}</div>
+    @endif
+
+    {{-- PAGO arriba del todo (21-dic-2026): los clientes no encontraban el botón, que iba al final de cada reserva. --}}
+    @php $payItems = $items->filter(fn ($i) => $i['payLink']); @endphp
+    @if ($payItems->isNotEmpty())
+        @php $allPending = $payItems->every(fn ($i) => $i['booking']->payment_status === 'pending'); @endphp
+        <section class="cf-panel tk-paybox" data-pay-box aria-labelledby="tk-paybox-h">
+            <h2 class="tk-paybox__title" id="tk-paybox-h">{{ $allPending ? __('tracking.pay_box_title') : __('tracking.pay_box_title_balance') }}</h2>
+            <p class="tk-paybox__text">{{ __('tracking.pay_box_text') }}</p>
+            @foreach ($payItems as $pi)
+                @php $pb = $pi['booking']; @endphp
+                <a class="tk-btn tk-btn--pay" data-pay-now href="{{ $pi['payLink']->url }}?lang={{ $locale }}">{{ $pb->payment_status === 'pending' ? __('tracking.pay_now') : ($pb->isPriceIncreaseDue() ? __('tracking.pay_difference') : __('tracking.pay_balance')) }} · {{ $usd($pi['payLink']->amount) }}@if ($payItems->count() > 1) · {{ $pb->reference }}@endif</a>
+            @endforeach
+            <p class="tk-paybox__secure">{{ __('tracking.pay_box_secure') }}</p>
+        </section>
     @endif
 
     {{-- Resumen de la compra: estado global, referencias, total y WhatsApp --}}

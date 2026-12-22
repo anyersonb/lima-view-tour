@@ -41,6 +41,11 @@
     $payLinks   = $payLinks ?? [];
     $hasPayLink = ! empty($payLinks);
     $multiPay   = count($payLinks) > 1;
+    // Reserva sin pagar pero sin link (no se pudo crear): el botón "Pagar ahora" lleva a la página de
+    // seguimiento, que crea el link y muestra el cobro. Así el correo NUNCA sale sin forma de pagar.
+    $payFallbackUrl = (! $hasPayLink && ! $payingNow && ! empty($trackingUrl)
+        && $bookings->contains(fn ($b) => $b->payment_status === 'pending')) ? $trackingUrl : null;
+    $showPayBox = $hasPayLink || $payFallbackUrl !== null;
 @endphp
 <!doctype html>
 <html lang="{{ $locale }}">
@@ -73,7 +78,7 @@
         <p style="margin:0;color:#5f6f78;font-size:15px;line-height:1.5;">
             @if ($payingNow)
                 {{ $L('Tu pago fue confirmado y tu reserva está lista. Aquí tienes el detalle.', 'Your payment was confirmed and your booking is ready. Here are the details.', 'Seu pagamento foi confirmado e sua reserva está pronta. Aqui estão os detalhes.') }}
-            @elseif ($hasPayLink)
+            @elseif ($showPayBox)
                 {{ $L('Recibimos tu reserva. Se confirma cuando completes el pago: usa el botón "Pagar ahora" de este correo para pagar con tarjeta en un minuto.', 'We received your booking. It is confirmed once you complete payment: use the "Pay now" button in this email to pay by card in a minute.', 'Recebemos sua reserva. Ela é confirmada quando você concluir o pagamento: use o botão "Pagar agora" deste e-mail para pagar com cartão em um minuto.') }}
             @else
                 {{ $L('Recibimos tu reserva. Se confirma cuando completes el pago: te enviaremos el link de pago por correo y WhatsApp antes de la fecha del tour.', 'We received your booking. It is confirmed once you complete payment: we will send you the payment link by email and WhatsApp before your tour date.', 'Recebemos sua reserva. Ela é confirmada quando você concluir o pagamento: enviaremos o link de pagamento por e-mail e WhatsApp antes da data do passeio.') }}
@@ -96,6 +101,35 @@
             </tr>
         </table>
     </td></tr>
+
+    {{-- PAGO: recuadro destacado arriba del todo (antes iba al final y los clientes no lo veían) --}}
+    @if ($showPayBox)
+    <tr><td style="padding:16px 28px 0;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" data-pay-box style="background:#fff4e2;border:2px solid #e9922a;border-radius:16px;">
+            <tr><td style="padding:18px 18px 6px;">
+                <div style="font-family:Georgia,serif;font-size:19px;color:#6b3a06;font-weight:bold;">{{ $payingNow ? $L('Paga el saldo de tu reserva', 'Pay your booking balance', 'Pague o saldo da sua reserva') : $L('Falta pagar tu reserva', 'Your booking is not paid yet', 'Falta pagar sua reserva') }}</div>
+                <div style="font-size:14px;color:#5a3d12;line-height:1.55;margin-top:6px;">{{ $L('Tu reserva y tus datos ya están registrados: solo ingresas los datos de tu tarjeta. No necesitas volver a reservar en la web.', 'Your booking and details are already saved: you only enter your card details. You do not need to book again on the website.', 'Sua reserva e seus dados já estão registrados: você só informa os dados do cartão. Não precisa reservar de novo no site.') }}</div>
+            </td></tr>
+            <tr><td style="padding:10px 18px 16px;">
+                @if ($hasPayLink)
+                    @foreach ($bookings as $payBooking)
+                        @php $payLink = $payLinks[$payBooking->id] ?? null; @endphp
+                        @if ($payLink)
+                            <a href="{{ $payLink->url }}?lang={{ $urlLocale }}" data-pay-now style="display:block;text-align:center;background:#e9922a;color:#fff;text-decoration:none;border-radius:999px;padding:17px;font-weight:bold;font-size:17px;margin-bottom:10px;">{{ $payBooking->payment_status === 'pending' ? $L('Pagar ahora', 'Pay now', 'Pagar agora') : $L('Pagar saldo', 'Pay balance', 'Pagar saldo') }} · {{ $cur }}{{ number_format((float) $payLink->amount, 2) }}@if ($multiPay) · {{ $payBooking->reference }}@endif</a>
+                        @endif
+                    @endforeach
+                    @php $firstLink = collect($payLinks)->first(); @endphp
+                    @if ($firstLink && $firstLink->expires_at)
+                    <p style="margin:0;text-align:center;font-size:13px;color:#6b2c14;line-height:1.5;">{{ $L('Este enlace vence el', 'This link expires on', 'Este link expira em') }} <b>{{ $firstLink->expires_at->copy()->setTimezone(\App\Support\BookingCalendar::timezone())->locale($urlLocale)->isoFormat('D MMM YYYY, HH:mm') }}</b>.</p>
+                    @endif
+                @else
+                    <a href="{{ $payFallbackUrl }}" data-pay-now style="display:block;text-align:center;background:#e9922a;color:#fff;text-decoration:none;border-radius:999px;padding:17px;font-weight:bold;font-size:17px;">{{ $L('Pagar ahora', 'Pay now', 'Pagar agora') }} · {{ $cur }}{{ number_format($grandTotal, 2) }}</a>
+                @endif
+                <p style="margin:8px 0 0;text-align:center;font-size:12px;color:#7a5a2e;">{{ $L('Pago seguro con tarjeta de crédito o débito.', 'Secure payment by credit or debit card.', 'Pagamento seguro com cartão de crédito ou débito.') }}</p>
+            </td></tr>
+        </table>
+    </td></tr>
+    @endif
 
     {{-- Reserva ya pagada cuyo total subió: lo pagado y la diferencia (sin regla de cancelación del adelanto) --}}
     @if ($isIncrease && $balanceDue > 0)
@@ -223,22 +257,6 @@
         </table>
     </td></tr>
 @endif
-
-    {{-- Pagar ahora: un botón por reserva con link de pago --}}
-    @if ($hasPayLink)
-    <tr><td style="padding:18px 28px 0;">
-        @foreach ($bookings as $payBooking)
-            @php $payLink = $payLinks[$payBooking->id] ?? null; @endphp
-            @if ($payLink)
-                <a href="{{ $payLink->url }}?lang={{ $urlLocale }}" data-pay-now style="display:block;text-align:center;background:#153f32;color:#fff;text-decoration:none;border-radius:999px;padding:16px;font-weight:bold;font-size:16px;margin-bottom:10px;">{{ $payBooking->payment_status === 'pending' ? $L('Pagar ahora', 'Pay now', 'Pagar agora') : $L('Pagar saldo', 'Pay balance', 'Pagar saldo') }} · {{ $cur }}{{ number_format((float) $payLink->amount, 2) }}@if ($multiPay) · {{ $payBooking->reference }}@endif</a>
-            @endif
-        @endforeach
-        @php $firstLink = collect($payLinks)->first(); @endphp
-        @if ($firstLink && $firstLink->expires_at)
-        <p style="margin:0;text-align:center;font-size:13px;color:#6b2c14;line-height:1.5;">{{ $L('Este enlace vence el', 'This link expires on', 'Este link expira em') }} <b>{{ $firstLink->expires_at->copy()->setTimezone(\App\Support\BookingCalendar::timezone())->locale($urlLocale)->isoFormat('D MMM YYYY, HH:mm') }}</b>.</p>
-        @endif
-    </td></tr>
-    @endif
 
     {{-- Seguimiento de la compra: UN enlace aunque haya varias reservas --}}
     @include('emails.partials.tracking-button', ['trackingUrl' => $trackingUrl ?? null, 'locale' => $locale])

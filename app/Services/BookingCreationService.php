@@ -209,6 +209,13 @@ class BookingCreationService
             });
         }
 
+        // Reserva PAGADA que repite una reserva sin pagar del mismo cliente, tour y fecha (p.ej. la que
+        // creó el operador a mano): la anterior se anula y su link se cancela. Tras el commit real más
+        // externo, igual que el correo de arriba: si la transacción revierte, no se anula nada.
+        if ($paid) {
+            DB::afterCommit(fn () => app(DuplicateBookingResolver::class)->supersede($bookings));
+        }
+
         return $bookings;
     }
 

@@ -132,4 +132,8 @@ return [
     'overall_completed' => 'Passeio realizado',
     'overall_cancelled' => 'Cancelada',
     'step_operator_wait' => 'Estamos revisando sua reserva e vamos confirmá-la.',
+    'pay_box_title' => 'Falta pagar sua reserva',
+    'pay_box_title_balance' => 'Pague o saldo da sua reserva',
+    'pay_box_text' => 'Sua reserva e seus dados já estão registrados: você só informa os dados do cartão. Não precisa reservar de novo.',
+    'pay_box_secure' => 'Pagamento seguro com cartão de crédito ou débito.',
 ];

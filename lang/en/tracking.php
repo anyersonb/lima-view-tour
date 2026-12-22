@@ -132,4 +132,8 @@ return [
     'overall_completed' => 'Tour completed',
     'overall_cancelled' => 'Cancelled',
     'step_operator_wait' => 'We are reviewing your booking and will confirm it.',
+    'pay_box_title' => 'Your booking is not paid yet',
+    'pay_box_title_balance' => 'Pay your booking balance',
+    'pay_box_text' => 'Your booking and details are already saved: you only enter your card details. You do not need to book again.',
+    'pay_box_secure' => 'Secure payment by credit or debit card.',
 ];
