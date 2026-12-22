@@ -398,16 +398,28 @@
     function openCulqi() {
         if (state.busy) return;
         setStatus('');
-        if (typeof window.Culqi === 'undefined') { setStatus(T.culqiScriptFail, true); return; }
-        window.Culqi.publicKey = C.checkout.culqi_public_key;
-        window.Culqi.settings({ title: T.culqiTitle, currency: 'USD', amount: modeData().due_cents });
-        window.Culqi.options({
-            lang: C.locale === 'en' ? 'en' : 'es',
-            installments: false,
-            paymentMethods: { tarjeta: true, yape: false, bancaMovil: false, agente: false, billetera: false, cuotealo: false },
-            style: { logo: location.origin + '/assets/logos/logo-culqi.png', bannerColor: '#06533e', buttonBackground: '#06533e', buttonTextColor: '#FFFFFF', priceColor: '#06533e' },
+        // public/js/culqi-checkout.js: la ventana recibe el correo y el nombre ya escritos en el formulario.
+        var c = customer();
+        var opened = window.LVTCulqiCheckout && window.LVTCulqiCheckout.open({
+            publicKey: C.checkout.culqi_public_key,
+            title: T.culqiTitle,
+            amountCents: modeData().due_cents,
+            locale: C.locale,
+            email: c.customer_email,
+            name: c.customer_name,
+            logo: location.origin + '/assets/logos/logo-culqi.png',
+            onToken: function (id) {
+                setBusy(true);
+                // device_finger_print_id de Culqi3DS (null si no carga: se cobra igual, sin él).
+                (window.LVTCulqi3DS ? window.LVTCulqi3DS.device(C.checkout.culqi_public_key) : Promise.resolve(null)).then(function (dev) { charge(id, dev); });
+            },
+            onError: function (err) {
+                if (window.console) console.error('Culqi token error:', err && err.code);
+                reportCulqi('token', err, null);
+                setStatus(T.culqiTokenError, true);
+            },
         });
-        window.Culqi.open();
+        if (!opened) setStatus(T.culqiScriptFail, true);
     }
     function culqiUncertain() {
         // Sin respuesta del servidor: el cobro pudo hacerse. Se bloquea el botón; al recargar, el servidor dice cómo quedó.
@@ -450,20 +462,6 @@
             setBusy(false); setStatus(T.threeDsFailed, true);
         });
     }
-    // Callback global que Culqi Checkout v4 invoca al tokenizar la tarjeta.
-    window.culqi = function () {
-        if (window.Culqi && window.Culqi.token) {
-            var id = window.Culqi.token.id;
-            window.Culqi.close();
-            setBusy(true);
-            // device_finger_print_id de Culqi3DS (null si no carga: se cobra igual, sin él).
-            (window.LVTCulqi3DS ? window.LVTCulqi3DS.device(C.checkout.culqi_public_key) : Promise.resolve(null)).then(function (dev) { charge(id, dev); });
-        } else if (window.Culqi && window.Culqi.error) {
-            if (window.console) console.error('Culqi token error:', window.Culqi.error.code || window.Culqi.error.type);
-            reportCulqi('token', { code: window.Culqi.error.code || window.Culqi.error.type, message: window.Culqi.error.user_message }, null);
-            setStatus(T.culqiTokenError, true);
-        }
-    };
 
     // ── PayPal (solo si el admin lo tiene encendido) ────────────
     function ppCreateOrder() {

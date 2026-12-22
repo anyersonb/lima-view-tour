@@ -498,15 +498,11 @@
 @endphp
 @push('scripts')
 @if ($cfConfig['culqi'])
-{{-- Culqi Checkout v4 (https://docs.culqi.com/es/documentacion/checkout/v4) --}}
-<script src="https://checkout.culqi.com/js/v4" defer></script>
-{{-- Culqi3DS (https://docs.culqi.com/es/documentacion/culqi-3ds/v1/configuracion): autenticación 3DS + device id --}}
-<script src="https://3ds.culqi.com" defer></script>
-<script src="{{ asset('js/culqi-3ds.js') }}?v=20261217a" defer></script>
+@include('partials.culqi-scripts')
 @endif
 @if ($cfConfig['paypal'])
 <script src="https://www.paypal.com/sdk/js?client-id={{ $paypalClientId }}&currency=USD&intent=capture&locale={{ $paypalLocale }}&components=buttons&disable-funding=card,credit,paylater" data-namespace="paypal_sdk" defer></script>
 @endif
 <script>window.LVT_CF = {!! json_encode($cfConfig, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!};</script>
-<script src="{{ asset('js/checkout-final.js') }}?v=20261216c" defer></script>
+<script src="{{ asset('js/checkout-final.js') }}?v=20261222a" defer></script>
 @endpush

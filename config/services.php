@@ -40,6 +40,8 @@ return [
         'webhook_password' => env('CULQI_WEBHOOK_PASSWORD'),
         'api_url'        => env('CULQI_API_URL', 'https://api.culqi.com/v2'),
         'env'            => env('CULQI_ENV', 'sandbox'),
+        // Ventana de pago: 'custom' (Checkout Custom, recibe el correo de la reserva) o 'v4' (la anterior).
+        'checkout'       => env('CULQI_CHECKOUT', 'custom'),
         // Interruptor explícito: el bloque de tarjeta solo aparece con CULQI_ENABLED=true.
         // Prod tiene llaves pk_test en .env: sin este flag se mostraría un cobro de sandbox a clientes reales.
         'enabled'        => (bool) env('CULQI_ENABLED', false),

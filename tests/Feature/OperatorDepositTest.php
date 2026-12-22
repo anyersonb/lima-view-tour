@@ -162,6 +162,22 @@ class OperatorDepositTest extends TestCase
             ->assertSee('US$200.00');
     }
 
+    /** Leo: la ventana de Culqi no debe volver a pedir el correo que la reserva ya tiene. */
+    public function test_payment_link_page_hands_the_booking_email_to_the_culqi_window(): void
+    {
+        Mail::fake();
+        $b = $this->operatorBooking();
+        $link = $this->service()->createLink($b, null, false);
+
+        $this->get(route('payment-links.show', ['code' => $link->code]))
+            ->assertOk()
+            ->assertSee('https://js.culqi.com/checkout-js', false)
+            ->assertSee('LVTCulqiCheckout.open', false)
+            ->assertSee('"ana@example.com"', false)
+            ->assertSee('"Ana Torres"', false)
+            ->assertDontSee('Culqi.settings(', false);
+    }
+
     public function test_pay_link_action_lets_the_operator_choose_a_50_percent_deposit(): void
     {
         Mail::fake();

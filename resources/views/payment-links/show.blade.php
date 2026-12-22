@@ -249,10 +249,7 @@
 @push('scripts')
 @if ($culqiEnabled ?? false)
 <link rel="stylesheet" href="{{ asset('css/checkout.css') }}?v=20261202a">
-<script src="https://checkout.culqi.com/js/v4"></script>
-{{-- Culqi3DS (https://docs.culqi.com/es/documentacion/culqi-3ds/v1/configuracion): autenticación 3DS + device id --}}
-<script src="https://3ds.culqi.com" defer></script>
-<script src="{{ asset('js/culqi-3ds.js') }}?v=20261217a" defer></script>
+@include('partials.culqi-scripts')
 @endif
 @if ($paypalOffered)
 <script
@@ -378,7 +375,8 @@
     }
 
     @if ($culqiEnabled ?? false)
-    // Culqi Checkout v4: token (front) -> cargo (servidor). El monto lo fija el servidor (el del link).
+    // Culqi (public/js/culqi-checkout.js): token (front) -> cargo (servidor). El monto lo fija el servidor (el del link).
+    // La ventana recibe el correo de la reserva para no volver a pedirlo (link personal enviado al cliente).
     (function () {
         const btn = document.getElementById('pl-culqi-btn');
         const label = document.getElementById('pl-culqi-label');
@@ -392,16 +390,19 @@
             if (busy || stopped) return;
             document.getElementById('payment-link-msg').style.display = 'none';
             if (!validateCustomer()) return;
-            if (typeof window.Culqi === 'undefined') { showMsg(@json(__('checkout_culqi.script_failed'))); return; }
-            Culqi.publicKey = @json($culqiPublicKey);
-            Culqi.settings({ title: @json(__('checkout_culqi.checkout_title')), currency: 'USD', amount: {{ (int) round(((float) $link->amount) * 100) }} });
-            Culqi.options({
-                lang: @json($locale === 'en' ? 'en' : 'es'),
-                installments: false,
-                paymentMethods: { tarjeta: true, yape: false, bancaMovil: false, agente: false, billetera: false, cuotealo: false },
-                style: { logo: @json(asset('assets/logos/logo-culqi.png')), bannerColor: '#06533e', buttonBackground: '#06533e', buttonTextColor: '#FFFFFF', priceColor: '#06533e' },
+            const c = collectCustomer();
+            const opened = window.LVTCulqiCheckout && window.LVTCulqiCheckout.open({
+                publicKey: @json($culqiPublicKey),
+                title: @json(__('checkout_culqi.checkout_title')),
+                amountCents: {{ (int) round(((float) $link->amount) * 100) }},
+                locale: @json($locale),
+                email: c.customer_email || @json($booking?->customer_email ?: $link->customer_email ?: ''),
+                name: c.customer_name || @json($booking?->customer_name ?: $link->customer_name ?: ''),
+                logo: @json(asset('assets/logos/logo-culqi.png')),
+                onToken: function (id, email) { tokenEmail = email; setBusy(true); charge(id); },
+                onError: function (err) { report('token', err, null); showMsg(@json(__('checkout_culqi.token_error'))); },
             });
-            Culqi.open();
+            if (!opened) showMsg(@json(__('checkout_culqi.script_failed')));
         });
 
         const charge3dsUrl = @json($culqiCharge3dsUrl);
@@ -464,13 +465,7 @@
             });
         }
 
-        window.culqi = function () {
-            if (window.Culqi && Culqi.token) { const id = Culqi.token.id; tokenEmail = String(Culqi.token.email || ''); Culqi.close(); setBusy(true); charge(id); }
-            else if (window.Culqi && Culqi.error) {
-                report('token', { code: Culqi.error.code || Culqi.error.type, message: Culqi.error.user_message }, null);
-                showMsg(@json(__('checkout_culqi.token_error')));
-            }
-        };
+
     })();
     @endif
 

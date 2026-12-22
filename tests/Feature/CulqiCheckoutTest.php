@@ -271,13 +271,30 @@ class CulqiCheckoutTest extends TestCase
         $with = $this->get(route('cart.index', ['locale' => self::LOCALE]));
         $with->assertOk();
         $with->assertSee('id="cf-pay-now"', false);
-        $with->assertSee('https://checkout.culqi.com/js/v4', false);
+        $with->assertSee('https://js.culqi.com/checkout-js', false);
 
         config(['services.culqi.public_key' => null]);
         $without = $this->get(route('cart.index', ['locale' => self::LOCALE]));
         $without->assertOk();
         $without->assertDontSee('id="cf-pay-now"', false);
-        $without->assertDontSee('https://checkout.culqi.com/js/v4', false);
+        $without->assertDontSee('https://js.culqi.com/checkout-js', false);
+    }
+
+    /** 22-dic: ventana nueva (recibe el correo de la reserva); CULQI_CHECKOUT=v4 vuelve a la anterior. */
+    public function test_cart_loads_the_custom_checkout_and_can_fall_back_to_v4(): void
+    {
+        $this->addTour();
+
+        $page = $this->get(route('cart.index', ['locale' => self::LOCALE]))->assertOk();
+        $page->assertSee('https://js.culqi.com/checkout-js', false);
+        $page->assertSee('js/culqi-checkout.js', false);
+        $page->assertDontSee('https://checkout.culqi.com/js/v4', false);
+
+        config(['services.culqi.checkout' => 'v4']);
+        $old = $this->get(route('cart.index', ['locale' => self::LOCALE]))->assertOk();
+        $old->assertSee('https://checkout.culqi.com/js/v4', false);
+        $old->assertDontSee('https://js.culqi.com/checkout-js', false);
+        $old->assertSee('js/culqi-checkout.js', false);
     }
 
     /**
@@ -293,7 +310,7 @@ class CulqiCheckoutTest extends TestCase
         $page = $this->get(route('cart.index', ['locale' => self::LOCALE]));
         $page->assertOk();
         $page->assertDontSee('id="cf-pay-now"', false);
-        $page->assertDontSee('https://checkout.culqi.com/js/v4', false);
+        $page->assertDontSee('https://js.culqi.com/checkout-js', false);
 
         $this->postJson($this->url(), $this->payload())->assertStatus(503);
         Http::assertNothingSent();
