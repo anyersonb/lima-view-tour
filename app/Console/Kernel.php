@@ -43,6 +43,13 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping()
             ->runInBackground();
 
+        // Venta cruzada: correo con tours recomendados a quien reservó ayer (pagado o con adelanto).
+        $schedule->command('bookings:send-cross-sell')
+            ->dailyAt(config('crosssell.send_at', '13:00'))
+            ->timezone(BookingCalendar::timezone())
+            ->withoutOverlapping()
+            ->runInBackground();
+
         // Cobros con tarjeta cuya respuesta se perdió: se buscan en Culqi y se resuelven. Sin casos
         // abiertos no hace ninguna llamada.
         $schedule->command('payments:reconcile-culqi')

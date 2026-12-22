@@ -483,6 +483,31 @@ class TourResource extends Resource
                                     ]),
                             ]),
 
+                        Tabs\Tab::make('Venta cruzada')
+                            ->icon('heroicon-o-envelope')
+                            ->visible(fn (): bool => \App\Support\CrossSell::ready())
+                            ->schema([
+                                Forms\Components\Section::make('Tours para recomendar')
+                                    ->description('Al día siguiente de que un cliente reserve y pague (total o adelanto) este tour, a la 1 pm hora Perú le llega un correo en su idioma con estos tours. Se envía una sola vez por reserva y nunca ofrece un tour que el cliente ya reservó. Si no eliges ninguno, no se envía nada.')
+                                    ->schema([
+                                        Forms\Components\Select::make('recommendedTours')
+                                            ->label('Tours que se recomiendan (máximo 3)')
+                                            ->relationship(
+                                                'recommendedTours',
+                                                'title_es',
+                                                fn (\Illuminate\Database\Eloquent\Builder $query, ?\App\Models\Tour $record) => $query
+                                                    ->where('is_published', true)
+                                                    ->when($record, fn ($q) => $q->whereKeyNot($record->getKey()))
+                                                    ->orderBy('title_es')
+                                            )
+                                            ->multiple()
+                                            ->maxItems(\App\Support\CrossSell::MAX_TOURS)
+                                            ->preload()
+                                            ->searchable()
+                                            ->helperText('Solo aparecen tours publicados. Si el cliente reservó varios tours, el correo junta las recomendaciones y muestra como máximo 3.'),
+                                    ]),
+                            ]),
+
                         Tabs\Tab::make('Ficha del tour')
                             ->icon('heroicon-o-clipboard-document-list')
                             ->visible(fn (): bool => \App\Support\TourFlags::has('difficulty_level'))

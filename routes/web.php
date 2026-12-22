@@ -280,6 +280,12 @@ Route::prefix('{locale}')
             ->middleware('throttle:6,1')
             ->name('complaints.submit');
 
+        // ── Venta cruzada: baja del correo de tours recomendados (enlace firmado, 22-dic-2026) ──
+        Route::get('/recomendaciones/baja/{booking}', [\App\Http\Controllers\CrossSellUnsubscribeController::class, 'show'])
+            ->whereNumber('booking')->middleware(['signed', 'throttle:30,1'])->name('cross-sell.unsubscribe');
+        Route::post('/recomendaciones/baja/{booking}', [\App\Http\Controllers\CrossSellUnsubscribeController::class, 'confirm'])
+            ->whereNumber('booking')->middleware(['signed', 'throttle:30,1'])->name('cross-sell.unsubscribe.confirm');
+
         // ── Seguimiento de la compra (27-nov-2026) ──────────────────────────
         // Sin login: la URL con token (48 car. aleatorios, en BD, rotable) es la credencial.
         // noindex + no-store + no-referrer (TrackingPrivacyHeaders). Las rutas fijas (recuperar)

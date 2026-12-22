@@ -131,6 +131,32 @@ class BookingResource extends Resource
         return new \Illuminate\Support\HtmlString($html.'</ol>');
     }
 
+    /** Estado del correo de venta cruzada de la reserva, en palabras simples. */
+    public static function crossSellStatus(Booking $b): string
+    {
+        if ($b->cross_sell_sent_at) {
+            $when = $b->cross_sell_sent_at->copy()->timezone(\App\Support\BookingCalendar::timezone())->format('d/m/Y H:i');
+
+            $optout = \App\Models\MarketingOptout::where('email', \App\Models\MarketingOptout::normalize($b->customer_email))->first();
+
+            if ($optout && $optout->created_at && $optout->created_at->lte($b->cross_sell_sent_at)) {
+                return "No se envió: el cliente ya había pedido no recibir recomendaciones ({$when}).";
+            }
+
+            return $optout
+                ? "Enviado el {$when}. Después el cliente pidió no recibir más recomendaciones."
+                : "Enviado el {$when}.";
+        }
+
+        if (\App\Models\MarketingOptout::has($b->customer_email)) {
+            return 'No se enviará: el cliente pidió no recibir recomendaciones.';
+        }
+
+        return in_array($b->payment_status, ['paid', 'partial'], true) && $b->status !== 'cancelled'
+            ? 'Pendiente: sale a la 1 pm del día siguiente a la reserva, si su tour tiene tours para recomendar.'
+            : 'No aplica: solo se envía a reservas pagadas o con adelanto.';
+    }
+
     /**
      * Cuadro de PAGO destacado al editar una reserva (21-dic-2026): de un vistazo, cuánto se cobró,
      * cuánto falta y el link vigente. SOLO LEE (no crea links). Todo valor va escapado con e().
@@ -211,6 +237,10 @@ class BookingResource extends Resource
                         Forms\Components\Placeholder::make('payment_box')
                             ->hiddenLabel()
                             ->content(fn (?Booking $record) => $record ? self::paymentHtml($record) : ''),
+                        Forms\Components\Placeholder::make('cross_sell_status')
+                            ->label('Correo de tours recomendados')
+                            ->visible(fn (): bool => \App\Support\CrossSell::ready())
+                            ->content(fn (?Booking $record) => $record ? self::crossSellStatus($record) : ''),
                     ]),
 
                 // ── Tour ────────────────────────────────────────────────────

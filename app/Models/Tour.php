@@ -114,6 +114,16 @@ class Tour extends Model
         return $this->belongsToMany(Extra::class, 'extra_tour')->orderBy('extras.order')->orderBy('extras.id');
     }
 
+    /** Tours que se recomiendan por correo al día siguiente de reservar este tour (venta cruzada). */
+    public function recommendedTours(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        // Sin orderBy aquí: el select de Filament lo añadiría a la consulta y la columna id de la
+        // tabla intermedia pisaría la del tour (opciones con valores equivocados). El orden de
+        // elección se aplica con pivot->id en CrossSell.
+        return $this->belongsToMany(self::class, 'tour_recommendations', 'tour_id', 'recommended_tour_id')
+            ->withPivot('id');
+    }
+
     public function region(): BelongsTo
     {
         return $this->belongsTo(Region::class);

@@ -34,6 +34,7 @@ class Booking extends Model
         'balance_due_at' => 'datetime',
         'balance_paid_at' => 'datetime',
         'paid_at' => 'datetime',
+        'cross_sell_sent_at' => 'datetime',
         'balance_reminder_sent_at' => 'datetime',
         'price_increase_at' => 'datetime',
         'customer_credit' => 'decimal:2',
